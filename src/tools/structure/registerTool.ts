@@ -1,8 +1,6 @@
-import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
-import type z from "zod";
+import z from "zod";
 import type { AppEnv } from "../../env";
+import type { ToolHandle, ToolRegistrationHost, ToolRequestContext } from "../../mcp/registration";
 import {
   formatErrorsForTelemetry,
   TRACE_STATUS_MESSAGE_MAX_LENGTH,
@@ -55,7 +53,10 @@ export type ToolProperties<Input extends z.ZodRawShape, Output extends z.ZodRawS
   >;
 };
 
-const toolSetups = new Map<string, (server: McpServer, generateContext: () => ToolCallContext) => RegisteredTool>();
+const toolSetups = new Map<
+  string,
+  (server: ToolRegistrationHost, generateContext: () => ToolCallContext) => ToolHandle
+>();
 
 export type ToolMetadata = Pick<
   ToolProperties<z.ZodRawShape, z.ZodRawShape | undefined>,
@@ -85,17 +86,16 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
 export default function registerTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape | undefined>(
   toolProps: ToolProperties<Input, Output>
 ): ToolProperties<Input, Output> {
-  const serverSetup = (server: McpServer, generateContext: () => ToolCallContext) => {
+  const serverSetup = (server: ToolRegistrationHost, generateContext: () => ToolCallContext) => {
     return server.registerTool(
       toolProps.name,
       {
         title: toolProps.title,
         description: toolProps.description,
 
-        // I don't like this, but it is handled by the higher level type system.
-        inputSchema: toolProps.args as any,
+        inputSchema: z.object(toolProps.args),
 
-        outputSchema: toolProps.outputSchema,
+        outputSchema: toolProps.outputSchema ? z.object(toolProps.outputSchema) : undefined,
         annotations: {
           readOnlyHint: toolProps.annotations.readOnly,
           openWorldHint: toolProps.annotations.openWorld,
@@ -103,10 +103,10 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
         },
       },
 
-      async (args: any, extra: RequestHandlerExtra<ServerRequest, ServerNotification>): Promise<any> => {
+      async (args: any, extra: ToolRequestContext): Promise<any> => {
         const ctx = generateContext();
-        const rawHeaders = extra?.requestInfo?.headers as HeadersInit | undefined;
-        const headers = rawHeaders ? new Headers(rawHeaders) : undefined;
+        const rawHeaders = extra?.http?.req?.headers ?? extra?.requestInfo?.headers;
+        const headers = rawHeaders ? new Headers(rawHeaders as HeadersInit) : undefined;
         const parent = tracer.extractTraceContext(headers);
         const source = headers?.get("x-trace-source") ?? undefined;
 
@@ -173,10 +173,10 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
 }
 
 export function setupRegisteredTools(
-  server: McpServer,
+  server: ToolRegistrationHost,
   generateContext: () => ToolCallContext
-): Map<string, RegisteredTool> {
-  const registered = new Map<string, RegisteredTool>();
+): Map<string, ToolHandle> {
+  const registered = new Map<string, ToolHandle>();
   for (const [name, setup] of toolSetups) {
     registered.set(name, setup(server, generateContext));
   }
