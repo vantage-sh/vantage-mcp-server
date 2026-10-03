@@ -17,6 +17,7 @@ import {
 } from "./auth/client-policy";
 import { resolveVantageToken } from "./auth/external-token";
 import { createAuthRouter } from "./auth/request-router";
+import { canonicalOAuthRedirect, resourceMetadataOptions } from "./auth/resource-metadata";
 import { logClientInitialization } from "./client-attribution";
 import type { AppEnv } from "./env";
 import homepage from "./homepage";
@@ -168,6 +169,7 @@ const mcpHandler = VantageMCP.serve("/mcp") as unknown as ApiHandler;
 
 function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
   const oauthOptions: OAuthProviderOptions<AppEnv> = {
+    ...resourceMetadataOptions(env),
     apiHandlers: { "/mcp": mcpHandler },
     authorizeEndpoint: "/authorize",
     clientRegistrationCallback: ({ clientMetadata }) => {
@@ -237,6 +239,8 @@ function withActiveTrace(request: Request): Request {
 }
 
 const fetchHandler = async (request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Response> => {
+  const redirect = canonicalOAuthRedirect(request, env);
+  if (redirect) return redirect;
   const tracedRequest = withActiveTrace(request);
   if (env.VANTAGE_MCP_TOKEN) {
     // Preserve the local development override, which bypasses OAuth.
