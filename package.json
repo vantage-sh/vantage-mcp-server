@@ -57,6 +57,7 @@
     "promptfoo": "^0.122.0",
     "tsx": "4.21.0",
     "typescript": "^5.8.3",
+    "vite": "7.3.8",
     "vitest": "4.0.15",
     "wrangler": "^4.80.0"
   }
