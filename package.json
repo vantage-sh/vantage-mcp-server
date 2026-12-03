@@ -28,7 +28,7 @@
     "@modelcontextprotocol/sdk": "1.29.0",
     "@sentry/cloudflare": "10.30.0",
     "@vantage-sh/vantage-client": "2.42.0",
-    "agents": "^0.13.2",
+    "agents": "^0.33.0",
     "axios": "1.13.5",
     "hono": "4.12.12",
     "jose": "^6.0.11",
