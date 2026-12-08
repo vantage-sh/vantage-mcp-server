@@ -29,6 +29,7 @@
         "SENTRY_DSN": "local-dummy",
         "VANTAGE_MCP_TOKEN": "",
         "VANTAGE_API_HOST": "http://localhost:3000",
+        "VANTAGE_CONSOLE_URL": "http://localhost:3000",
         "AUTH0_CLIENT_ID": "local-dummy",
         "AUTH0_CLIENT_SECRET": "local-dummy",
         "AUTH0_DOMAIN": "local-dummy",
@@ -74,6 +75,7 @@
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
         "VANTAGE_API_HOST": "https://api.staging.vantage.sh",
+        "VANTAGE_CONSOLE_URL": "https://console-staging.vantage.sh",
         "ENVIRONMENT": "staging",
       },
       "kv_namespaces": [
@@ -126,6 +128,7 @@
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
         "VANTAGE_API_HOST": "https://api.vantage.sh",
+        "VANTAGE_CONSOLE_URL": "https://console.vantage.sh",
         "ENVIRONMENT": "production",
       },
       "kv_namespaces": [

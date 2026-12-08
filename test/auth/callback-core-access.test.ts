@@ -1,0 +1,182 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { Hono } from "hono";
+import { setSignedCookie } from "hono/cookie";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { callback } from "../../src/auth";
+import type { Auth0AuthRequest } from "../../src/auth/types";
+import type { AppEnv } from "../../src/env";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+vi.mock("@cloudflare/workers-oauth-provider", () => ({ AuthorizationError: class extends Error {} }));
+vi.mock("../../src/auth/oidc", () => ({ getOidcConfig: vi.fn(async () => ({})) }));
+vi.mock("oauth4webapi", () => ({
+  validateAuthResponse: vi.fn(() => new URLSearchParams()),
+  authorizationCodeGrantRequest: vi.fn(async () => new Response()),
+  processAuthorizationCodeResponse: vi.fn(async () => ({
+    access_token: "auth0-access-token",
+    expires_in: 3600,
+    id_token: "id-token",
+    refresh_token: "refresh-token",
+  })),
+  getValidatedIdTokenClaims: vi.fn(() => ({ sub: "google-oauth2|123", email: "someone@example.com" })),
+}));
+
+const TRANSACTION_STATE = "txn-state";
+const AUTH_SECRET = "test-secret";
+
+const authRequest: Auth0AuthRequest = {
+  codeChallenge: "challenge",
+  codeVerifier: "verifier",
+  consentToken: "consent-token",
+  mcpAuthRequest: {
+    clientId: "client-id",
+    redirectUri: "https://app.example/callback",
+    responseType: "code",
+    scope: ["openid"],
+    state: "client-state",
+  },
+  nonce: "nonce",
+  transactionState: TRANSACTION_STATE,
+};
+
+async function signedCookie(): Promise<string> {
+  const app = new Hono();
+  app.get("/", async (c) => {
+    await setSignedCookie(c, `auth0_req_${TRANSACTION_STATE}`, btoa(JSON.stringify(authRequest)), AUTH_SECRET, {
+      path: "/",
+    });
+    return c.text("ok");
+  });
+  const response = await app.request("http://localhost/");
+  return (response.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
+async function runCallback(core: () => Promise<Response>, extraEnv: Partial<AppEnv> = {}) {
+  const fetchMock = vi.fn(core);
+  vi.stubGlobal("fetch", fetchMock);
+  const provider = {
+    completeAuthorization: vi.fn(async () => ({ redirectTo: "https://app.example/callback?code=mcp-code" })),
+    lookupClient: vi.fn(async () => ({ clientId: "client-id", redirectUris: ["https://app.example/callback"] })),
+  };
+  const app = new Hono<{ Bindings: AppEnv & { OAUTH_PROVIDER: OAuthHelpers } }>();
+  app.get("/callback", callback);
+  const response = await app.request(
+    `https://mcp.example/callback?state=${TRANSACTION_STATE}&code=auth0-code`,
+    { headers: { Cookie: await signedCookie() } },
+    {
+      AUTH0_CLIENT_ID: "auth0-client",
+      AUTH0_CLIENT_SECRET: AUTH_SECRET,
+      AUTH0_DOMAIN: "auth.example",
+      VANTAGE_API_HOST: "https://core.example",
+      VANTAGE_CONSOLE_URL: "https://console.example",
+      ENVIRONMENT: "production",
+      OTEL_TRACES_SAMPLE_RATE: "0",
+      OAUTH_PROVIDER: provider,
+      ...extraEnv,
+    } as unknown as AppEnv & { OAUTH_PROVIDER: OAuthHelpers }
+  );
+  const location = response.headers.get("location");
+  return { fetchMock, provider, response, location: location ? new URL(location) : null };
+}
+
+describe("OAuth callback Core access check", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("completes authorization when Core accepts the Auth0 token", async () => {
+    const { fetchMock, provider, location } = await runCallback(async () => Response.json({ email: "x" }));
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(String(url)).toBe("https://core.example/v2/me");
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer auth0-access-token");
+    expect(headers.get("User-Agent")).toMatch(/^vantage-mcp-server\//);
+    expect(provider.completeAuthorization).toHaveBeenCalledOnce();
+    expect(location?.searchParams.get("code")).toBe("mcp-code");
+  });
+
+  it("rejects the login when Core refuses the Auth0 token, without naming the person", async () => {
+    const { provider, response, location } = await runCallback(async () =>
+      Response.json({ errors: ["Invalid Token"] }, { status: 401 })
+    );
+
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(response.status).toBe(302);
+    expect(location?.origin).toBe("https://app.example");
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+    const description = location?.searchParams.get("error_description");
+    expect(description).toContain("https://console.example/auth.md");
+    expect(description).not.toContain("someone@example.com");
+    expect(location?.searchParams.get("state")).toBe("client-state");
+  });
+
+  it("points a refused staging login at the staging console and offers no signup", async () => {
+    const { location } = await runCallback(async () => Response.json({ errors: ["Invalid Token"] }, { status: 401 }), {
+      ENVIRONMENT: "staging",
+      VANTAGE_CONSOLE_URL: "https://console-staging.example",
+    } as Partial<AppEnv>);
+
+    const description = location?.searchParams.get("error_description");
+    expect(description).toContain("https://console-staging.example");
+    expect(description).not.toContain("auth.md");
+  });
+
+  it("tells the person how to restore access when the account needs a plan", async () => {
+    const { provider, location } = await runCallback(async () =>
+      Response.json(
+        {
+          errors: ["Active subscription required for API access. Please subscribe to continue using the API."],
+          billing_action: {
+            type: "upgrade_plan",
+            message: "This Account's subscription is inactive. An Account owner needs to renew it.",
+            url: "https://console.example/settings/payment",
+          },
+        },
+        { status: 402 }
+      )
+    );
+
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+    expect(location?.searchParams.get("error_description")).toBe(
+      "This Account's subscription is inactive. An Account owner needs to renew it. Fix it at https://console.example/settings/payment. Then connect again."
+    );
+  });
+
+  it("falls back to a generic plan message when a 402 has no billing action", async () => {
+    const { location } = await runCallback(async () => Response.json({ errors: ["x"] }, { status: 402 }));
+
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+    expect(location?.searchParams.get("error_description")).toBe(
+      "This Vantage account needs an active plan. Then connect again."
+    );
+  });
+
+  it.each([
+    ["a Core server error", async () => Response.json({ errors: ["An unknown error occurred"] }, { status: 500 })],
+    [
+      "a failed Auth0 lookup in Core",
+      async () =>
+        Response.json({ errors: ["Authentication is temporarily unavailable. Try again shortly."] }, { status: 503 }),
+    ],
+    [
+      "a network failure",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])("reports %s as temporarily unavailable", async (_label, core) => {
+    const { provider, location } = await runCallback(core);
+
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(location?.searchParams.get("error")).toBe("temporarily_unavailable");
+  });
+
+  it("skips the check when tools use VANTAGE_MCP_TOKEN", async () => {
+    const { fetchMock, provider } = await runCallback(async () => Response.json({}, { status: 401 }), {
+      VANTAGE_MCP_TOKEN: "vntg_tkn_dev",
+    } as Partial<AppEnv>);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(provider.completeAuthorization).toHaveBeenCalledOnce();
+  });
+});
