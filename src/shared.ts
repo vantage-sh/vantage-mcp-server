@@ -13,6 +13,9 @@ export const serverMeta = {
   version: SERVER_VERSION,
 };
 
+/** Core only accepts Auth0 bearer tokens from requests whose User-Agent starts with "vantage-mcp-server". */
+export const vantageUserAgent = `vantage-mcp-server/${serverMeta.version}`;
+
 export async function callApi<
   P extends Path,
   M extends SupportedMethods<P>,
@@ -26,7 +29,7 @@ export async function callApi<
   endpoint: P,
   env?: AppEnv
 ): Promise<{ data: Response; ok: true } | { errors: unknown[]; ok: false }> {
-  headers["User-Agent"] = `vantage-mcp-server/${serverMeta.version}`;
+  headers["User-Agent"] = vantageUserAgent;
 
   const url = new URL(endpoint, baseUrl);
 
