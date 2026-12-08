@@ -78,17 +78,10 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
 
   // Auth0 accepts anyone who can sign in, but Core only accepts the token for a Vantage user with an
   // account and an MCP access token. Refuse here so the client never holds a grant every tool rejects.
-  const coreAccess = await checkCoreAccess(c.env, result.access_token);
-  if (coreAccess !== "ok") {
-    logger.withTags({ oauth_core_access: coreAccess }).warn("OAuth login rejected by Vantage API");
-    const [error, description] =
-      coreAccess === "denied"
-        ? [
-            "access_denied",
-            `Vantage could not authorize MCP access for ${claims.email || "this login"}. If this person has no Vantage account, an agent can create one with their consent: see https://console.vantage.sh/auth.md. Otherwise sign in at https://console.vantage.sh or ask an administrator for access. Then connect again.`,
-          ]
-        : ["temporarily_unavailable", "The Vantage API is temporarily unavailable. Try connecting again shortly."];
-    return redirectWithOAuthError(c, auth0AuthRequest.mcpAuthRequest, error, description);
+  const refusal = await checkCoreAccess(c.env, result.access_token);
+  if (refusal) {
+    logger.withTags({ oauth_core_access: refusal.reason }).warn("OAuth login rejected by Vantage API");
+    return redirectWithOAuthError(c, auth0AuthRequest.mcpAuthRequest, refusal.error, refusal.description);
   }
 
   // Complete the authorization
@@ -114,20 +107,66 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
   return Response.redirect(redirectTo);
 }
 
-async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<"ok" | "denied" | "unavailable"> {
-  // Tools send VANTAGE_MCP_TOKEN instead of the Auth0 token when it is set, so Auth0 users need no Core access.
-  if (env.VANTAGE_MCP_TOKEN) return "ok";
+type CoreRefusal = {
+  reason: "denied" | "payment_required" | "unavailable";
+  error: "access_denied" | "temporarily_unavailable";
+  description: string;
+};
 
+const CORE_UNAVAILABLE: CoreRefusal = {
+  reason: "unavailable",
+  error: "temporarily_unavailable",
+  description: "The Vantage API is temporarily unavailable. Try connecting again shortly.",
+};
+
+// Error descriptions travel in the client's redirect URL, so they never name the signed-in person.
+async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<CoreRefusal | undefined> {
+  // Tools send VANTAGE_MCP_TOKEN instead of the Auth0 token when it is set, so Auth0 users need no Core access.
+  if (env.VANTAGE_MCP_TOKEN) return undefined;
+
+  let response: Response;
   try {
-    const response = await tracer.traceFetch(
+    response = await tracer.traceFetch(
       fetch,
       new URL("/v2/me", env.VANTAGE_API_HOST),
       { headers: { Authorization: `Bearer ${accessToken}`, "User-Agent": vantageUserAgent } },
       { env }
     );
-    if (response.ok) return "ok";
-    return response.status === 401 || response.status === 403 ? "denied" : "unavailable";
   } catch {
-    return "unavailable";
+    return CORE_UNAVAILABLE;
   }
+  if (response.ok) return undefined;
+
+  if (response.status === 402) {
+    const body = (await response.json().catch(() => undefined)) as
+      | { billing_action?: { message?: unknown; url?: unknown } }
+      | undefined;
+    const message = oauthDescriptionText(body?.billing_action?.message) || "This Vantage account needs an active plan.";
+    const url = oauthDescriptionText(body?.billing_action?.url);
+    return {
+      reason: "payment_required",
+      error: "access_denied",
+      description: `${message}${url ? ` Fix it at ${url}.` : ""} Then connect again.`,
+    };
+  }
+
+  // Core also answers 401 when its own Auth0 lookup fails, so this cannot rule out a transient failure.
+  if (response.status === 401 || response.status === 403) {
+    const signup =
+      env.ENVIRONMENT === "production"
+        ? ` If you have no account, an agent can create one with your consent: see ${env.VANTAGE_CONSOLE_URL}/auth.md.`
+        : "";
+    return {
+      reason: "denied",
+      error: "access_denied",
+      description: `Vantage did not accept this login. If you have a Vantage account at ${env.VANTAGE_CONSOLE_URL}, connect again or ask an administrator for access.${signup}`,
+    };
+  }
+
+  return CORE_UNAVAILABLE;
+}
+
+/** RFC 6749 limits error_description to printable ASCII without '"' or '\'. */
+function oauthDescriptionText(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, "").trim() : "";
 }

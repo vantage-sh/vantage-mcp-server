@@ -68,6 +68,8 @@ async function runCallback(core: () => Promise<Response>, extraEnv: Partial<AppE
       AUTH0_CLIENT_SECRET: AUTH_SECRET,
       AUTH0_DOMAIN: "auth.example",
       VANTAGE_API_HOST: "https://core.example",
+      VANTAGE_CONSOLE_URL: "https://console.example",
+      ENVIRONMENT: "production",
       OTEL_TRACES_SAMPLE_RATE: "0",
       OAUTH_PROVIDER: provider,
       ...extraEnv,
@@ -92,7 +94,7 @@ describe("OAuth callback Core access check", () => {
     expect(location?.searchParams.get("code")).toBe("mcp-code");
   });
 
-  it("rejects the login when Core refuses the Auth0 token", async () => {
+  it("rejects the login when Core refuses the Auth0 token, without naming the person", async () => {
     const { provider, response, location } = await runCallback(async () =>
       Response.json({ errors: ["Invalid Token"] }, { status: 401 })
     );
@@ -101,9 +103,52 @@ describe("OAuth callback Core access check", () => {
     expect(response.status).toBe(302);
     expect(location?.origin).toBe("https://app.example");
     expect(location?.searchParams.get("error")).toBe("access_denied");
-    expect(location?.searchParams.get("error_description")).toContain("someone@example.com");
-    expect(location?.searchParams.get("error_description")).toContain("https://console.vantage.sh/auth.md");
+    const description = location?.searchParams.get("error_description");
+    expect(description).toContain("https://console.example/auth.md");
+    expect(description).not.toContain("someone@example.com");
     expect(location?.searchParams.get("state")).toBe("client-state");
+  });
+
+  it("points a refused staging login at the staging console and offers no signup", async () => {
+    const { location } = await runCallback(async () => Response.json({ errors: ["Invalid Token"] }, { status: 401 }), {
+      ENVIRONMENT: "staging",
+      VANTAGE_CONSOLE_URL: "https://console-staging.example",
+    } as Partial<AppEnv>);
+
+    const description = location?.searchParams.get("error_description");
+    expect(description).toContain("https://console-staging.example");
+    expect(description).not.toContain("auth.md");
+  });
+
+  it("tells the person how to restore access when the account needs a plan", async () => {
+    const { provider, location } = await runCallback(async () =>
+      Response.json(
+        {
+          errors: ["Active subscription required for API access. Please subscribe to continue using the API."],
+          billing_action: {
+            type: "upgrade_plan",
+            message: "This Account's subscription is inactive. An Account owner needs to renew it.",
+            url: "https://console.example/settings/payment",
+          },
+        },
+        { status: 402 }
+      )
+    );
+
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+    expect(location?.searchParams.get("error_description")).toBe(
+      "This Account's subscription is inactive. An Account owner needs to renew it. Fix it at https://console.example/settings/payment. Then connect again."
+    );
+  });
+
+  it("falls back to a generic plan message when a 402 has no billing action", async () => {
+    const { location } = await runCallback(async () => Response.json({ errors: ["x"] }, { status: 402 }));
+
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+    expect(location?.searchParams.get("error_description")).toBe(
+      "This Vantage account needs an active plan. Then connect again."
+    );
   });
 
   it.each([

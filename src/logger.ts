@@ -12,7 +12,7 @@ export type LogTagHints = {
   oauth_error_reason?: string;
   oauth_error_status?: number;
   /** Why the Vantage API refused an Auth0 login at the OAuth callback. */
-  oauth_core_access?: "denied" | "unavailable";
+  oauth_core_access?: "denied" | "payment_required" | "unavailable";
   oauth_client_name?: string;
   oauth_client_recognised?: boolean;
   oauth_redirect_hosts?: string;
