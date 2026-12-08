@@ -3,6 +3,10 @@ import type { Context } from "hono";
 import { getSignedCookie, setCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
 import type { AppEnv } from "../env";
+import { logger } from "../logger";
+import { vantageUserAgent } from "../shared";
+import { tracer } from "../tracing";
+import { redirectWithOAuthError } from "./error-redirect";
 import { getOidcConfig } from "./oidc";
 import type { Auth0AuthRequest, UserProps } from "./types";
 
@@ -72,6 +76,21 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
     return c.text("Received invalid id_token from Auth0", 400);
   }
 
+  // Auth0 accepts anyone who can sign in, but Core only accepts the token for a Vantage user with an
+  // account and an MCP access token. Refuse here so the client never holds a grant every tool rejects.
+  const coreAccess = await checkCoreAccess(c.env, result.access_token);
+  if (coreAccess !== "ok") {
+    logger.withTags({ oauth_core_access: coreAccess }).warn("OAuth login rejected by Vantage API");
+    const [error, description] =
+      coreAccess === "denied"
+        ? [
+            "access_denied",
+            `Vantage could not authorize MCP access for ${claims.email || "this login"}. Sign up or accept your invitation at https://console.vantage.sh, then connect again.`,
+          ]
+        : ["temporarily_unavailable", "The Vantage API is temporarily unavailable. Try connecting again shortly."];
+    return redirectWithOAuthError(c, auth0AuthRequest.mcpAuthRequest, error, description);
+  }
+
   // Complete the authorization
   const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
     metadata: {
@@ -93,4 +112,22 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
   });
 
   return Response.redirect(redirectTo);
+}
+
+async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<"ok" | "denied" | "unavailable"> {
+  // Tools send VANTAGE_MCP_TOKEN instead of the Auth0 token when it is set, so Auth0 users need no Core access.
+  if (env.VANTAGE_MCP_TOKEN) return "ok";
+
+  try {
+    const response = await tracer.traceFetch(
+      fetch,
+      new URL("/v2/me", env.VANTAGE_API_HOST),
+      { headers: { Authorization: `Bearer ${accessToken}`, "User-Agent": vantageUserAgent } },
+      { env }
+    );
+    if (response.ok) return "ok";
+    return response.status === 401 || response.status === 403 ? "denied" : "unavailable";
+  } catch {
+    return "unavailable";
+  }
 }
