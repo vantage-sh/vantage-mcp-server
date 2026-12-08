@@ -154,6 +154,11 @@ describe("OAuth callback Core access check", () => {
   it.each([
     ["a Core server error", async () => Response.json({ errors: ["An unknown error occurred"] }, { status: 500 })],
     [
+      "a failed Auth0 lookup in Core",
+      async () =>
+        Response.json({ errors: ["Authentication is temporarily unavailable. Try again shortly."] }, { status: 503 }),
+    ],
+    [
       "a network failure",
       async () => {
         throw new TypeError("fetch failed");
