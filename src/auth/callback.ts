@@ -85,7 +85,7 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
       coreAccess === "denied"
         ? [
             "access_denied",
-            `Vantage could not authorize MCP access for ${claims.email || "this login"}. Sign up or accept your invitation at https://console.vantage.sh, then connect again.`,
+            `Vantage could not authorize MCP access for ${claims.email || "this login"}. If this person has no Vantage account, an agent can create one with their consent: see https://console.vantage.sh/auth.md. Otherwise sign in at https://console.vantage.sh or ask an administrator for access. Then connect again.`,
           ]
         : ["temporarily_unavailable", "The Vantage API is temporarily unavailable. Try connecting again shortly."];
     return redirectWithOAuthError(c, auth0AuthRequest.mcpAuthRequest, error, description);

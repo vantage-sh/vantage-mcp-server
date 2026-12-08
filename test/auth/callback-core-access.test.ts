@@ -102,6 +102,7 @@ describe("OAuth callback Core access check", () => {
     expect(location?.origin).toBe("https://app.example");
     expect(location?.searchParams.get("error")).toBe("access_denied");
     expect(location?.searchParams.get("error_description")).toContain("someone@example.com");
+    expect(location?.searchParams.get("error_description")).toContain("https://console.vantage.sh/auth.md");
     expect(location?.searchParams.get("state")).toBe("client-state");
   });
 
