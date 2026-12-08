@@ -150,7 +150,6 @@ async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<CoreRe
     };
   }
 
-  // Core also answers 401 when its own Auth0 lookup fails, so this cannot rule out a transient failure.
   if (response.status === 401 || response.status === 403) {
     const signup =
       env.ENVIRONMENT === "production"
