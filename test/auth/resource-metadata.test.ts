@@ -2,7 +2,7 @@ import OAuthProvider, { getOAuthApi, type OAuthProviderOptions } from "@cloudfla
 import * as oauth from "oauth4webapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderConsentScreen } from "../../src/auth/consent-screen";
-import { canonicalOAuthRedirect, resourceMetadataOptions } from "../../src/auth/resource-metadata";
+import { resourceMetadataOptions } from "../../src/auth/resource-metadata";
 
 function makeProvider(callbackUrl = "https://mcp.vantage.sh/callback", enabled = "true") {
   const values = new Map<string, string>();
@@ -290,20 +290,4 @@ describe("canonical audience migration", () => {
       ).toBe(401);
     }
   });
-});
-
-it("redirects the production alias with its method, path and query preserved", () => {
-  const env = {
-    ENVIRONMENT: "production" as const,
-    SELF_CALLBACK_URL: "https://mcp.vantage.sh/callback",
-    MCP_OAUTH_METADATA_ENABLED: "true",
-  };
-  const request = new Request("https://hosted-mcp-prod.vantage.sh/token?key=value", { method: "POST" });
-  const redirect = canonicalOAuthRedirect(request, env)!;
-  expect(redirect.status).toBe(308);
-  expect(redirect.headers.get("location")).toBe("https://mcp.vantage.sh/token?key=value");
-  expect(canonicalOAuthRedirect(request, { ...env, MCP_OAUTH_METADATA_ENABLED: undefined })).toBeUndefined();
-  expect(canonicalOAuthRedirect(request, { ...env, ENVIRONMENT: "staging" })).toBeUndefined();
-  expect(canonicalOAuthRedirect(new Request("https://mcp.vantage.sh/mcp"), env)).toBeUndefined();
-  expect(canonicalOAuthRedirect(new Request("https://unknown.example/mcp"), env)).toBeUndefined();
 });

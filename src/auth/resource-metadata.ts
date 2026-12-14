@@ -22,17 +22,3 @@ export function resourceMetadataOptions(
     },
   };
 }
-
-/** Move the legacy production hostname before exact audience checks run. */
-export function canonicalOAuthRedirect(
-  request: Request,
-  env: Pick<AppEnv, "ENVIRONMENT" | "SELF_CALLBACK_URL" | "MCP_OAUTH_METADATA_ENABLED">
-): Response | undefined {
-  if (env.MCP_OAUTH_METADATA_ENABLED !== "true" || env.ENVIRONMENT !== "production") return;
-  const url = new URL(request.url);
-  const canonical = new URL(env.SELF_CALLBACK_URL);
-  if (url.origin !== "https://hosted-mcp-prod.vantage.sh" || url.origin === canonical.origin) return;
-  url.protocol = canonical.protocol;
-  url.host = canonical.host;
-  return Response.redirect(url.href, 308);
-}
