@@ -39,4 +39,11 @@ Preconditions:
 - Launching in token mode turns this feature off. OAuth endpoints are not served, and `oauth-consent.ts` refuses to run.
 - A recognised name suppresses the warnings only together with that client's own host. Loopback always shows the **Local application** note, including for Claude Code. `MCP Inspector (verify)` is deliberately unrecognised, so it shows the same note. `https://verify.example/callback` stays a valid unverified registration.
 - For `consent-recognised-chatgpt`, register `ChatGPT` with both a ChatGPT callback above and `https://verify.example/callback`. Open authorization once for each redirect. The ChatGPT destination should have no application warning; `verify.example` should show both warnings. The OAuth provider must still reject a redirect absent from the registration. Run this case manually because `oauth-consent.ts` does not exercise it.
-- Feature flags change this page. With `MCP_OAUTH_METADATA_ENABLED=true` (from PR #306) the resource metadata and consent text differ. Pass the flag with `--var` in a dedicated run and update the checks in the same PR.
+
+## Canonical resource metadata
+
+Run the consent walk once with the default settings and again with a fresh Worker started by `VERIFY_WORKER_VARS="MCP_OAUTH_METADATA_ENABLED:true" "$S/verify.sh" launch oauth 8790`. Run doctor for each launch.
+
+- In the enabled run, inspect the protected resource discovery response in `exchanges.jsonl`. Expect the run's `/mcp` URL, its origin as the only authorization server, the header bearer method and the name `Vantage Hosted MCP Server`.
+- Repeat a registered client's authorization request with the resource path changed to `/sse`. With the flag enabled, expect `invalid_target` at the registered callback and no consent form. Inspect the redirect without following it. The retired transport stays unavailable in both modes.
+- Local HTTP runs keep Client ID Metadata Documents (CIMD) disabled. Dynamic registration through `/register` should still reach consent without a client ID domain. Use the [staging flow](oauth-staging-full-flow.md) to verify HTTPS client IDs.

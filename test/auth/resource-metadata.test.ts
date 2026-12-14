@@ -29,11 +29,9 @@ function makeProvider(callbackUrl = "https://mcp.vantage.sh/callback", enabled =
   const handler = { fetch: async () => new Response("ok") };
   const options: OAuthProviderOptions<typeof env> = {
     ...resourceMetadataOptions({ SELF_CALLBACK_URL: callbackUrl, MCP_OAUTH_METADATA_ENABLED: enabled }),
-    apiHandlers: { "/mcp": handler, "/sse": handler },
+    apiHandlers: { "/mcp": handler },
     authorizeEndpoint: "/authorize",
     clientRegistrationEndpoint: "/register",
-    clientRegistrationTTL: undefined,
-    refreshTokenTTL: undefined,
     defaultHandler: handler,
     tokenEndpoint: "/token",
   };
@@ -209,11 +207,15 @@ it("shows the CIMD identity domain with escaped client text", async () => {
     clientLogo: "",
     clientUri: "",
     redirectUri: "http://localhost/callback",
-    requestedScopes: [],
+    redirectHost: "localhost",
+    isRecognisedClient: false,
+    isLoopbackRedirect: true,
+    claimsKnownClient: false,
     transactionState: "state",
     consentToken: "token",
   }).toString();
   expect(html).toContain("Client ID domain: <strong>client.example:8443</strong>");
+  expect(html).toContain("Local application");
   expect(html).not.toContain("<script>fake</script>");
   expect(html).toContain("&lt;script&gt;fake&lt;/script&gt;");
 });
