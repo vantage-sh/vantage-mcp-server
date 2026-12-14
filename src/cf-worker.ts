@@ -17,6 +17,7 @@ import {
 } from "./auth/client-policy";
 import { resolveVantageToken } from "./auth/external-token";
 import { createAuthRouter } from "./auth/request-router";
+import { resourceMetadataOptions } from "./auth/resource-metadata";
 import { logClientInitialization } from "./client-attribution";
 import type { AppEnv } from "./env";
 import homepage from "./homepage";
@@ -168,6 +169,7 @@ const mcpHandler = VantageMCP.serve("/mcp") as unknown as ApiHandler;
 
 function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
   const oauthOptions: OAuthProviderOptions<AppEnv> = {
+    ...resourceMetadataOptions(env),
     apiHandlers: { "/mcp": mcpHandler },
     authorizeEndpoint: "/authorize",
     clientRegistrationCallback: ({ clientMetadata }) => {
