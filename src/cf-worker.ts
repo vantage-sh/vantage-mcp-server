@@ -36,6 +36,12 @@ import type {
 // Side effect import to register all tools
 import "./tools";
 
+// Pin the @cloudflare/workers-oauth-provider 0.10.3 defaults as of 2026-12-14 for the migration.
+// KV removes each client registration after 90 days.
+const CLIENT_REGISTRATION_TTL_SECONDS = 90 * 24 * 60 * 60;
+// Refresh tokens expire 30 days after the initial code exchange, even if rotated.
+const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+
 function tokenFromProps(props: UserProps, env?: AppEnv): string {
   // Check if VANTAGE_MCP_TOKEN is provided in environment
   if (env?.VANTAGE_MCP_TOKEN) {
@@ -186,9 +192,7 @@ function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
         return { code: "invalid_client_metadata", description };
       }
     },
-    // Provider defaults: clients expire after 90 days and refresh tokens after 30.
-    // KV expires these records itself, so no cleanup job is needed.
-    clientRegistrationTTL: 90 * 24 * 60 * 60,
+    clientRegistrationTTL: CLIENT_REGISTRATION_TTL_SECONDS,
     clientRegistrationEndpoint: "/register",
     defaultHandler: app,
     onError: ({ code, description, headers, internal, status }) => {
@@ -209,7 +213,7 @@ function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
         },
       });
     },
-    refreshTokenTTL: 30 * 24 * 60 * 60,
+    refreshTokenTTL: REFRESH_TOKEN_TTL_SECONDS,
     resolveExternalToken: resolveVantageToken,
     tokenEndpoint: "/token",
     tokenExchangeCallback: (options) => tokenExchangeCallback(options, env, () => getOAuthApi(oauthOptions, env)),
