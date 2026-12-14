@@ -121,15 +121,10 @@
           "pattern": "mcp.vantage.sh",
           "custom_domain": true,
         },
-        {
-          "pattern": "hosted-mcp-prod.vantage.sh",
-          "custom_domain": true,
-        },
       ],
-      // To enable OAuth metadata in production, uncomment both settings together.
-      // "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+      "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
       "vars": {
-        // "MCP_OAUTH_METADATA_ENABLED": "true",
+        "MCP_OAUTH_METADATA_ENABLED": "true",
         "SELF_CALLBACK_URL": "https://mcp.vantage.sh/callback",
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
