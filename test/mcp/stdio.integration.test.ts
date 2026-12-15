@@ -9,14 +9,18 @@ import { StdioClientTransport as LegacyStdioClientTransport } from "@modelcontex
 import { buildSync } from "esbuild";
 import { expect, it } from "vitest";
 
-it.each(["v1", "v2"])(
-  "initializes the bundled SDK v2 stdio server for a %s client",
-  async (version) => {
+it.each([
+  { version: "v1", owner: false },
+  { version: "v2", owner: false },
+  { version: "v2", owner: true },
+])(
+  "serves the bundled SDK v2 stdio server to a $version client (owner=$owner)",
+  async ({ version, owner }) => {
     const requests: { path: string; authorization: string | undefined }[] = [];
     const api = createServer((req, res) => {
       requests.push({ path: req.url!, authorization: req.headers.authorization });
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ is_account_owner: false, workspaces: [], name: "Test User" }));
+      res.end(JSON.stringify({ is_account_owner: owner, workspaces: [], name: "Test User" }));
     });
     await new Promise<void>((done) => api.listen(0, "127.0.0.1", done));
     const address = api.address();
@@ -26,7 +30,7 @@ it.each(["v1", "v2"])(
     const client =
       version === "v1"
         ? new LegacyClient({ name: "stdio-test", version: "1" })
-        : new Client({ name: "stdio-test", version: "1" });
+        : new Client({ name: "stdio-test", version: "1" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
     try {
       buildSync({
         entryPoints: [resolve("src/local.ts")],
@@ -43,18 +47,20 @@ it.each(["v1", "v2"])(
       };
       const transport = version === "v1" ? new LegacyStdioClientTransport(options) : new StdioClientTransport(options);
       await client.connect(transport);
+      if (client instanceof Client) expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
       const catalog = await client.listTools();
       expect(catalog.tools.some((tool) => tool.name === "get-myself")).toBe(true);
-      expect(catalog.tools.some((tool) => tool.name.includes("access-polic"))).toBe(false);
+      expect(catalog.tools.some((tool) => tool.name === "list-access-policies")).toBe(owner);
       const result = await client.callTool({ name: "get-myself" });
       expect(result).toMatchObject({ isError: false });
       expect(result.content).toEqual([
-        { type: "text", text: JSON.stringify({ is_account_owner: false, workspaces: [], name: "Test User" }, null, 2) },
+        { type: "text", text: JSON.stringify({ is_account_owner: owner, workspaces: [], name: "Test User" }, null, 2) },
       ]);
-      expect(requests).toEqual([
-        { path: "/v2/me", authorization: "Bearer stdio-test-token" },
-        { path: "/v2/me", authorization: "Bearer stdio-test-token" },
-      ]);
+      // The modern client probes server/discover in a separate process. Each
+      // process checks ownership once, and get-myself makes the final request.
+      expect(requests).toEqual(
+        Array(version === "v1" ? 2 : 3).fill({ path: "/v2/me", authorization: "Bearer stdio-test-token" })
+      );
       const resources = await client.listResources();
       expect(resources.resources.length).toBeGreaterThan(0);
       const resource = await client.readResource({ uri: resources.resources[0].uri });

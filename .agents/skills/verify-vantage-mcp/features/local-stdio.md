@@ -5,6 +5,7 @@ Self-hosted users run the server on their own machine with a Vantage API token, 
 ## Sub-features
 
 - `stdio-start`: the server starts with `VANTAGE_TOKEN` set and exits with `VANTAGE_TOKEN environment variable is required.` without it.
+- `stdio-protocol`: the bundled SDK v2 server accepts both legacy `initialize` and the 2026-07-28 `server/discover` handshake.
 - `stdio-tools-list`: `tools/list` returns the registered tools, with Access Policy tools only for account owners.
 - `stdio-tool-call`: `get-myself` returns Core data as the token's user.
 - `stdio-resources`: resources list and read as on the hosted Worker.
@@ -15,7 +16,9 @@ Self-hosted users run the server on their own machine with a Vantage API token, 
 
 ## Driving it with the MCP SDK and Inspector CLI
 
-Preconditions:
+Run `npm test -- --run test/mcp/stdio.integration.test.ts` to check both handshakes against the bundled server with a local API fixture. The v2 client pins `2026-07-28` so a fallback to the legacy protocol fails the test.
+
+Preconditions for real API checks:
 
 - Core is running at the target host, with a token it accepts. Use a local Core for anything that mutates.
 
@@ -27,6 +30,7 @@ Preconditions:
 
 ## Gotchas
 
+- The v2 stdio client can start a separate discovery process. Each process checks account ownership with `/v2/me`.
 - Without `VANTAGE_API_HOST`, the stdio server calls production `https://api.vantage.sh`. Always pass it explicitly when verifying.
 - Inspector CLI spawns and stops the server per command, so no cleanup is needed. If you started `npm run local` yourself, stop that process.
 - Do not put a real token in a saved command line. Use `<token>` in evidence.

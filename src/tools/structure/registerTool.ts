@@ -1,6 +1,6 @@
 import z from "zod";
 import type { AppEnv } from "../../env";
-import type { ToolHandle, ToolRegistrationHost, ToolRequestContext } from "../../mcp/registration";
+import type { ToolHandle, ToolRegistrationHost } from "../../mcp/registration";
 import {
   formatErrorsForTelemetry,
   TRACE_STATUS_MESSAGE_MAX_LENGTH,
@@ -103,7 +103,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
         },
       },
 
-      async (args: any, extra: ToolRequestContext): Promise<any> => {
+      async (args, extra) => {
         const ctx = generateContext();
         const rawHeaders = extra?.http?.req?.headers ?? extra?.requestInfo?.headers;
         const headers = rawHeaders ? new Headers(rawHeaders as HeadersInit) : undefined;
@@ -124,13 +124,14 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
           },
           async (span) => {
             try {
-              const res = await toolProps.execute(args, ctx);
+              // Both SDKs validate args against the registered Zod object before calling us.
+              const res = await toolProps.execute(args as Parameters<typeof toolProps.execute>[0], ctx);
 
               return {
                 ...(toolProps.outputSchema && { structuredContent: res }),
                 content: [
                   {
-                    type: "text",
+                    type: "text" as const,
                     text: JSON.stringify(res, null, 2),
                   },
                 ],
@@ -147,7 +148,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
                 return {
                   content: [
                     {
-                      type: "text",
+                      type: "text" as const,
                       text: JSON.stringify(e.exception, null, 2),
                     },
                   ],
