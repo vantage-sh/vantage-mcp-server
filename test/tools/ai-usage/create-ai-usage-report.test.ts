@@ -86,6 +86,20 @@ const successData: AIUsageReport = {
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
   {
+    name: "lets Core infer custom from paired dates",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage_reports",
+        params: { ...validArguments, date_interval: undefined },
+        method: "POST",
+        result: { ok: true, data: successData },
+      },
+    ]),
+    handler: async ({ callExpectingSuccess }) => {
+      expect(await callExpectingSuccess({ ...validArguments, date_interval: undefined })).toEqual(successData);
+    },
+  },
+  {
     name: "successful call",
     apiCallHandler: requestsInOrder([
       {
@@ -124,7 +138,7 @@ const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
         date_interval: "last_7_days",
       });
       expect(error.exception).toEqual({
-        errors: [{ message: "start_date and end_date require date_interval to be custom" }],
+        errors: [{ message: "start_date and end_date cannot be combined with a relative date_interval" }],
       });
     },
   },

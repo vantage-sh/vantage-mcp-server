@@ -129,7 +129,19 @@ type AIUsageApi = {
           pull_requests?: number | null;
           issues_completed?: number | null;
         }>;
-        chart?: { series: string[]; points: Array<Record<string, unknown>> } | null;
+        chart?: {
+          series: string[];
+          points: Array<{
+            date: string;
+            minute: number;
+            timestamp: string;
+            spend: Array<number | null>;
+            usage: number[];
+            cache: Array<number | null>;
+            cost: Array<number | null>;
+            ratio: Array<number | null>;
+          }>;
+        } | null;
       };
     };
   };
@@ -141,9 +153,13 @@ type AIUsageApi = {
         start_date?: string;
         end_date?: string;
         timezone?: string;
+        dimension?: string;
+        q?: string;
+        limit?: number;
       };
       response: {
         has_telemetry: boolean;
+        truncated: boolean;
         filter_values: Record<string, string[]>;
         tag_keys: string[];
         tag_options: Record<string, string[]>;

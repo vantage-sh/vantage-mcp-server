@@ -18,6 +18,9 @@ type OutputSchema = ExtractOutputSchema<typeof tool>;
 type FiltersResponse = ResponseBodyForPathAndMethod<"/v2/ai_usage/filters", "GET">;
 
 const emptyArguments: InferValidators<Validators> = {
+  dimension: undefined,
+  q: undefined,
+  limit: undefined,
   workspace_token: undefined,
   date_interval: undefined,
   start_date: undefined,
@@ -26,6 +29,9 @@ const emptyArguments: InferValidators<Validators> = {
 };
 
 const validArguments: InferValidators<Validators> = {
+  dimension: undefined,
+  q: undefined,
+  limit: undefined,
   workspace_token: "wrkspc_123",
   date_interval: "last_7_days",
   start_date: undefined,
@@ -34,6 +40,9 @@ const validArguments: InferValidators<Validators> = {
 };
 
 const customDateArguments: InferValidators<Validators> = {
+  dimension: undefined,
+  q: undefined,
+  limit: undefined,
   workspace_token: "wrkspc_123",
   date_interval: undefined,
   start_date: "2026-07-01",
@@ -56,6 +65,7 @@ const argumentSchemaTests: SchemaTestTableItem<Validators>[] = [
 
 const successData: FiltersResponse = {
   has_telemetry: true,
+  truncated: false,
   filter_values: {
     model: ["claude-sonnet-4", "gpt-5"],
     source_provider: ["cursor"],
@@ -67,6 +77,30 @@ const successData: FiltersResponse = {
 };
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
+  {
+    name: "forwards filter search and reports truncation",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage/filters",
+        params: { ...emptyArguments, dimension: "model", q: "claude", limit: 1 },
+        method: "GET",
+        result: {
+          ok: true,
+          data: {
+            has_telemetry: true,
+            filter_values: { model: ["claude-4"] },
+            tag_keys: [],
+            tag_options: {},
+            truncated: true,
+          },
+        },
+      },
+    ]),
+    handler: async ({ callExpectingSuccess }) => {
+      const result = await callExpectingSuccess({ ...emptyArguments, dimension: "model", q: "claude", limit: 1 });
+      expect(result).toMatchObject({ truncated: true, filter_values: { model: ["claude-4"] } });
+    },
+  },
   {
     name: "successful call",
     apiCallHandler: requestsInOrder([

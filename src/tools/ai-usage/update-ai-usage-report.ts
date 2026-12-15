@@ -11,7 +11,7 @@ import {
   groupBySchema,
   reportDateIntervalSchema,
   startDateSchema,
-  validateAiUsageReportDateRange,
+  validateAiUsageReportUpdate,
   yAxisSchema,
 } from "./schemas";
 
@@ -41,7 +41,7 @@ export default registerTool({
     chart_kind: chartKindSchema,
   },
   async execute(args, ctx) {
-    validateAiUsageReportDateRange(args);
+    validateAiUsageReportUpdate(args);
 
     const { ai_usage_report_token, ...body } = args;
     const response = await ctx.callVantageApi(`/v2/ai_usage_reports/${pathEncode(ai_usage_report_token)}`, body, "PUT");

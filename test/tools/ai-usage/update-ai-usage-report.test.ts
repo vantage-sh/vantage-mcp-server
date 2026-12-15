@@ -95,15 +95,34 @@ const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
     },
   },
   {
-    name: "rejects custom interval without dates",
+    name: "leaves the saved start date in place on a partial update",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage_reports/ai_usg_rprt_123",
+        params: { end_date: "2026-07-06" },
+        method: "PUT",
+        result: {
+          ok: true,
+          data: { ...updatedReport, token: minimalArguments.ai_usage_report_token, end_date: "2026-07-06" },
+        },
+      },
+    ]),
+    handler: async ({ callExpectingSuccess }) => {
+      const result = await callExpectingSuccess({ ...minimalArguments, end_date: "2026-07-06" });
+      expect(result).toMatchObject({ start_date: "2026-07-01", end_date: "2026-07-06" });
+    },
+  },
+  {
+    name: "rejects a date with a relative interval",
     apiCallHandler: requestsInOrder([]),
     handler: async ({ callExpectingMCPUserError }) => {
       const error = await callExpectingMCPUserError({
         ...minimalArguments,
-        date_interval: "custom",
+        end_date: "2026-07-06",
+        date_interval: "today",
       });
       expect(error.exception).toEqual({
-        errors: [{ message: "custom date_interval requires start_date and end_date" }],
+        errors: [{ message: "start_date and end_date cannot be combined with a relative date_interval" }],
       });
     },
   },

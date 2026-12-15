@@ -33,7 +33,9 @@ export const relativeDateIntervalSchema = z
 export const reportDateIntervalSchema = z
   .enum(aiUsageReportDateIntervals)
   .optional()
-  .describe("Date interval for the report. For a custom range, set to custom and provide start_date and end_date.");
+  .describe(
+    "Dates imply custom. Provide both dates on creation. Updating an existing custom range can change either date independently."
+  );
 
 export const startDateSchema = dateValidator(
   "Custom range start date, YYYY-MM-DD. Use at most seven consecutive days."
@@ -56,6 +58,13 @@ export const directionSchema = z.enum(aiUsageSortDirections).optional().describe
 
 const secondaryDimensions = ["model", "session_id", "source_provider", "model_provider", "serving_provider"];
 const filterColumns = ["identity", "user", "application", ...secondaryDimensions];
+export const filterDimensionSchema = z
+  .enum([...filterColumns, "tag"])
+  .optional()
+  .describe("Return one dimension, or tag for resource tags. Omit to search all dimensions.");
+
+export const usageWorkspaceDescription =
+  "Apply this workspace's source settings to account-wide usage. Demo workspaces only show their own sample data.";
 
 function isFilterRule(value: unknown, depth = 0): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value) || depth > 40) return false;
@@ -158,17 +167,20 @@ export function validateAiUsageReportDateRange(args: AiUsageReportDateRange) {
     });
   }
 
-  if (args.date_interval !== "custom" && (args.start_date !== undefined || args.end_date !== undefined)) {
-    throw new MCPUserError({
-      errors: [{ message: "start_date and end_date require date_interval to be custom" }],
-    });
-  }
-
   if (args.date_interval === "custom" && (args.start_date === undefined || args.end_date === undefined)) {
     throw new MCPUserError({
       errors: [{ message: "custom date_interval requires start_date and end_date" }],
     });
   }
 
+  validateAiUsageReportUpdate(args);
+}
+
+export function validateAiUsageReportUpdate(args: AiUsageReportDateRange) {
+  if (args.date_interval && args.date_interval !== "custom" && (args.start_date || args.end_date)) {
+    throw new MCPUserError({
+      errors: [{ message: "start_date and end_date cannot be combined with a relative date_interval" }],
+    });
+  }
   validateCustomRange(args.start_date, args.end_date);
 }

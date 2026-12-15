@@ -27,6 +27,7 @@ const baseArguments: InferValidators<Validators> = {
   timezone: undefined,
   bin_minutes: undefined,
   include_chart: undefined,
+  chart_metric: undefined,
   filter: undefined,
   sort: undefined,
   direction: undefined,
@@ -156,11 +157,61 @@ const successData: QueryResponse = {
   ],
   chart: {
     series: ["claude-sonnet-4"],
-    points: [{ timestamp: "2026-07-01T00:00:00Z", "claude-sonnet-4": 100.0 }],
+    points: [
+      {
+        date: "2026-07-01",
+        minute: 0,
+        timestamp: "2026-07-01T00:00:00Z",
+        spend: [100],
+        usage: [400000],
+        cache: [null],
+        cost: [0.25],
+        ratio: [3],
+      },
+    ],
   },
 };
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
+  {
+    name: "uses smaller chart defaults and returns only the requested metric",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage",
+        params: { ...baseArguments, include_chart: true, bin_minutes: 360, limit: 5 },
+        method: "GET",
+        result: { ok: true, data: successData },
+      },
+    ]),
+    handler: async ({ callExpectingSuccess }) => {
+      const result = await callExpectingSuccess({ ...baseArguments, limit: undefined, chart_metric: "usage" });
+      expect(result).toMatchObject({ chart: { series: ["claude-sonnet-4"] } });
+      expect(result).toHaveProperty("chart.points", [
+        { date: "2026-07-01", minute: 0, timestamp: "2026-07-01T00:00:00Z", usage: [400000] },
+      ]);
+    },
+  },
+  {
+    name: "rejects oversized charts with actionable retry instructions",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage",
+        params: adHocArguments,
+        method: "GET",
+        result: {
+          ok: true,
+          data: {
+            ...successData,
+            chart: { series: ["claude-sonnet-4"], points: Array(168).fill(successData.chart?.points[0]) },
+          },
+        },
+      },
+    ]),
+    handler: async ({ callExpectingMCPUserError }) => {
+      const error = await callExpectingMCPUserError(adHocArguments);
+      expect(error.exception).toMatchObject({ errors: [{ message: expect.stringContaining("Reduce limit") }] });
+    },
+  },
   {
     name: "uses Core defaults when pagination is omitted",
     apiCallHandler: requestsInOrder([
