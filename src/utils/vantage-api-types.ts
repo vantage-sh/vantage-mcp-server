@@ -51,15 +51,160 @@ export type CostReportUpdateRequest = Omit<ClientCostReportUpdate, "custom_calcu
   custom_calculation_tokens?: string[] | null;
 };
 
-// Use the published client contract once it includes ranked business metric values.
-type AdditionalApi = CustomCalculationApi & {
-  [P in `/v2/business_metrics/${ReturnType<typeof pathEncode>}/ranked_values`]: {
+export type AIUsageReport = {
+  token: string;
+  title: string;
+  workspace_token: string;
+  created_by_token?: string | null;
+  created_at: string;
+  group_by: string;
+  date_interval: string;
+  start_date: string | null;
+  end_date: string | null;
+  bin_minutes: number;
+  y_axis: string;
+  chart_kind: string;
+  filter: Record<string, unknown>;
+};
+
+type AIUsageApi = {
+  "/v2/ai_usage": {
     GET: {
-      request: { start_date: string; end_date: string; top_labels: number };
-      response: { months: string[]; monthly_totals: string[]; series: { label: string; amounts: string[] }[] };
+      request: {
+        ai_usage_report_token?: string;
+        workspace_token?: string;
+        group_by?: string;
+        date_interval?: "today" | "last_3_days" | "last_7_days";
+        start_date?: string;
+        end_date?: string;
+        timezone?: string;
+        bin_minutes?: 15 | 60 | 360 | 1440;
+        include_chart?: boolean;
+        filter?: string;
+        sort?:
+          | "spend"
+          | "tokens"
+          | "spans"
+          | "cost_per_1m"
+          | "cache_hit_rate"
+          | "input_output_ratio"
+          | "name"
+          | "model";
+        direction?: "asc" | "desc";
+        page?: number;
+        limit?: number;
+      };
+      response: {
+        links?: { self?: string | null; next?: string | null; prev?: string | null };
+        query: {
+          group_by: string;
+          start_date: string;
+          end_date: string;
+          date_interval: string;
+          timezone: string;
+          bin_minutes: number;
+          filter: Record<string, unknown>;
+        };
+        metrics: {
+          population: number;
+          total_spend: number | null;
+          total_usage: number;
+          average_spend: number | null;
+          average_cost: number | null;
+          average_cache: number | null;
+          average_ratio: number | null;
+        };
+        rows: Array<{
+          name: string;
+          model: string;
+          model_providers: string[];
+          serving_providers: string[];
+          source_providers: string[];
+          spend: number | null;
+          usage: number;
+          cost: number | null;
+          cache: number | null;
+          ratio: number | null;
+          user?: string | null;
+          pull_requests?: number | null;
+          issues_completed?: number | null;
+        }>;
+        chart?: { series: string[]; points: Array<Record<string, unknown>> } | null;
+      };
     };
   };
+  "/v2/ai_usage/filters": {
+    GET: {
+      request: {
+        workspace_token?: string;
+        date_interval?: "today" | "last_3_days" | "last_7_days";
+        start_date?: string;
+        end_date?: string;
+        timezone?: string;
+      };
+      response: {
+        has_telemetry: boolean;
+        filter_values: Record<string, string[]>;
+        tag_keys: string[];
+        tag_options: Record<string, string[]>;
+      };
+    };
+  };
+  "/v2/ai_usage_reports": {
+    GET: {
+      request: { q?: string; workspace_token?: string; page?: number; limit?: number };
+      response: {
+        links?: { self?: string | null; next?: string | null; prev?: string | null };
+        ai_usage_reports: AIUsageReport[];
+      };
+    };
+    POST: {
+      request: {
+        workspace_token: string;
+        title: string;
+        group_by?: string;
+        filter?: string;
+        date_interval?: "today" | "last_3_days" | "last_7_days" | "custom";
+        start_date?: string;
+        end_date?: string;
+        bin_minutes?: 15 | 60 | 360 | 1440;
+        y_axis?: "spend" | "usage" | "cost" | "cache" | "ratio";
+        chart_kind?: "bar" | "line";
+      };
+      response: AIUsageReport;
+    };
+  };
+} & {
+  [P in `/v2/ai_usage_reports/${ReturnType<typeof pathEncode>}`]: {
+    GET: { request: Record<string, never>; response: AIUsageReport };
+    PUT: {
+      request: {
+        title?: string;
+        group_by?: string;
+        filter?: string;
+        date_interval?: "today" | "last_3_days" | "last_7_days" | "custom";
+        start_date?: string;
+        end_date?: string;
+        bin_minutes?: 15 | 60 | 360 | 1440;
+        y_axis?: "spend" | "usage" | "cost" | "cache" | "ratio";
+        chart_kind?: "bar" | "line";
+      };
+      response: AIUsageReport;
+    };
+    DELETE: { request: Record<string, never>; response: undefined };
+  };
 };
+
+// Use the published client contract once it includes ranked business metric values.
+type AdditionalApi = CustomCalculationApi &
+  AIUsageApi & {
+    [P in `/v2/business_metrics/${ReturnType<typeof pathEncode>}/ranked_values`]: {
+      GET: {
+        request: { start_date: string; end_date: string; top_labels: number };
+        response: { months: string[]; monthly_totals: string[]; series: { label: string; amounts: string[] }[] };
+      };
+    };
+  };
 
 type CustomPath = keyof AdditionalApi;
 export type Path = ClientPath | CustomPath;
