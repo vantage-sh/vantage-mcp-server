@@ -57,10 +57,13 @@ it.each([
         { type: "text", text: JSON.stringify({ is_account_owner: owner, workspaces: [], name: "Test User" }, null, 2) },
       ]);
       // The modern client probes server/discover in a separate process. Each
-      // process checks ownership once, and get-myself makes the final request.
-      expect(requests).toEqual(
-        Array(version === "v1" ? 2 : 3).fill({ path: "/v2/me", authorization: "Bearer stdio-test-token" })
-      );
+      // process runs the startup gating probes (/v2/me and /v2/ai_usage_reports?limit=1)
+      // once, and get-myself makes the final /v2/me request.
+      const startupProbes = version === "v1" ? 1 : 2;
+      expect(requests.every((r) => r.authorization === "Bearer stdio-test-token")).toBe(true);
+      expect(requests.filter((r) => r.path === "/v2/me")).toHaveLength(startupProbes + 1);
+      expect(requests.filter((r) => r.path === "/v2/ai_usage_reports?limit=1")).toHaveLength(startupProbes);
+      expect(requests).toHaveLength(startupProbes * 2 + 1);
       const resources = await client.listResources();
       expect(resources.resources.length).toBeGreaterThan(0);
       const resource = await client.readResource({ uri: resources.resources[0].uri });

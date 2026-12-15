@@ -25,6 +25,7 @@ import { logger } from "./logger";
 import setupRegisteredResources from "./resources";
 import { callApi, serverMeta } from "./shared";
 import { hideAccessPolicyToolsFromNonOwners } from "./tools/access-policies/gating";
+import { hideAIUsageToolsWhenDisabled } from "./tools/ai-usage/gating";
 import { setupRegisteredTools } from "./tools/structure/registerTool";
 import { datadogTraceLogTags, formatErrorsForTelemetry, tracer } from "./tracing";
 import type {
@@ -146,7 +147,7 @@ export class VantageMCP extends McpAgent<Env, Record<string, never>, UserProps> 
     };
     const tools = setupRegisteredTools(this.server, () => ctx);
     setupRegisteredResources(this.server);
-    await hideAccessPolicyToolsFromNonOwners(tools, ctx);
+    await Promise.all([hideAccessPolicyToolsFromNonOwners(tools, ctx), hideAIUsageToolsWhenDisabled(tools, ctx)]);
   }
 }
 
