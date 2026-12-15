@@ -1,5 +1,5 @@
-import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it, vi } from "vitest";
+import type { ToolHandle } from "../../../src/mcp/registration";
 import {
   ACCESS_POLICY_TOOL_NAMES,
   hideAccessPolicyToolsFromNonOwners,
@@ -8,9 +8,9 @@ import type { ToolCallContext } from "../../../src/tools/structure/registerTool"
 
 function toolsWithSpies() {
   const disable = vi.fn();
-  const tools = new Map<string, RegisteredTool>();
+  const tools = new Map<string, ToolHandle>();
   for (const name of [...ACCESS_POLICY_TOOL_NAMES, "list-budgets"]) {
-    tools.set(name, { disable } as unknown as RegisteredTool);
+    tools.set(name, { disable });
   }
   return { tools, disable };
 }
@@ -73,7 +73,7 @@ describe("hideAccessPolicyToolsFromNonOwners", () => {
   it("leaves unrelated tools alone", async () => {
     const { tools } = toolsWithSpies();
     const disableUnrelated = vi.fn();
-    tools.set("list-budgets", { disable: disableUnrelated } as unknown as RegisteredTool);
+    tools.set("list-budgets", { disable: disableUnrelated } as unknown as ToolHandle);
     const { ctx } = contextReturning({ ok: false, errors: [{ message: "boom" }] });
 
     await hideAccessPolicyToolsFromNonOwners(tools, ctx);

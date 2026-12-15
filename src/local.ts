@@ -1,5 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import setupRegisteredResources from "./resources";
 import { callApi, serverMeta } from "./shared";
 import { hideAccessPolicyToolsFromNonOwners } from "./tools/access-policies/gating";
@@ -8,9 +8,10 @@ import { setupRegisteredTools, type ToolCallContext } from "./tools/structure/re
 // Side effect import to register all tools
 import "./tools";
 
-async function main() {
+function main() {
   if (!process.env.VANTAGE_TOKEN) {
-    throw new Error("VANTAGE_TOKEN environment variable is required.");
+    console.error("VANTAGE_TOKEN environment variable is required.");
+    process.exit(1);
   }
 
   const ctx: ToolCallContext = {
@@ -23,16 +24,13 @@ async function main() {
     },
   };
 
-  const stdio = new StdioServerTransport();
-  const server = new McpServer(serverMeta);
-  const tools = setupRegisteredTools(server, () => ctx);
-  setupRegisteredResources(server);
-  await hideAccessPolicyToolsFromNonOwners(tools, ctx);
-
-  await server.connect(stdio);
+  serveStdio(async () => {
+    const server = new McpServer(serverMeta);
+    const tools = setupRegisteredTools(server, () => ctx);
+    setupRegisteredResources(server);
+    await hideAccessPolicyToolsFromNonOwners(tools, ctx);
+    return server;
+  });
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main();
