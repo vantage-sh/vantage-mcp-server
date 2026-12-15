@@ -28,6 +28,8 @@ An authenticated client lists the server's tools and calls them over Streamable 
 
 Staging and production enable `MCP_STATELESS_ENABLED`. To roll back an environment, remove the flag and redeploy with the existing McpAgent binding. For a local run, set `VERIFY_WORKER_VARS="MCP_STATELESS_ENABLED:true"` before launch. Leave it unset to exercise the default McpAgent handler. Run the read-only checks on `/mcp` with an SDK v1 client and an SDK v2 client pinned to `2026-07-28`. Confirm neither receives an `Mcp-Session-Id`, each sees only its own credentials and permitted tools, and `/sse` stays retired. When switching staging from main, repeat an existing OAuth client's read without clearing its session first.
 
+To verify cancellation, run the Worker locally against a loopback Core fixture that holds a read open. Reset the client's TCP connection and check that the fixture sees the upstream connection close while a concurrent read succeeds. Check graceful closes separately. A TCP half-close may still allow the response to be read, so record whether the runtime actually emitted an abort. A synthetic Request with an AbortController alone cannot verify Worker disconnect handling.
+
 ## Driving it with the MCP SDK and Inspector
 
 Preconditions:

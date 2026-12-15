@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import * as oauth from "oauth4webapi";
 import { afterEach, expect, it, vi } from "vitest";
+import { unstable_readConfig } from "wrangler";
 import { resolveVantageToken } from "../../src/auth/external-token";
 import { createAuthRouter } from "../../src/auth/request-router";
 import type { AppEnv } from "../../src/env";
@@ -259,6 +260,15 @@ it("does not authenticate directly from a raw Authorization header", async () =>
     executionContext()
   );
   expect(response.status).toBe(401);
+});
+
+// A synthetic Request with an AbortController works in Node even if workerd
+// doesn't emit disconnects or pass the incoming signal through to fetch.
+it.each(["development", "staging", "production"])("enables disconnect propagation in %s", (env) => {
+  const config = unstable_readConfig({ config: "wrangler.jsonc", env }, { hideWarnings: true });
+  expect(config.compatibility_flags).toEqual(
+    expect.arrayContaining(["enable_request_signal", "request_signal_passthrough"])
+  );
 });
 
 it("aborts the Core fetch when the modern HTTP exchange is cancelled while another request completes", async () => {
