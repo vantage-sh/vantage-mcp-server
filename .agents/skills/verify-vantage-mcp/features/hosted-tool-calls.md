@@ -26,7 +26,7 @@ An authenticated client lists the server's tools and calls them over Streamable 
 
 ## Stateless HTTP
 
-Staging enables `MCP_STATELESS_ENABLED`. For a local run, set `VERIFY_WORKER_VARS="MCP_STATELESS_ENABLED:true"` before launch. Leave it unset to exercise the default McpAgent handler. Run the read-only checks on `/mcp` with an SDK v1 client and an SDK v2 client pinned to `2026-07-28`. Confirm neither receives an `Mcp-Session-Id`, each sees only its own credentials and permitted tools, and `/sse` stays retired. When switching staging from main, repeat an existing OAuth client's read without clearing its session first.
+Staging and production enable `MCP_STATELESS_ENABLED`. To roll back an environment, remove the flag and redeploy with the existing McpAgent binding. For a local run, set `VERIFY_WORKER_VARS="MCP_STATELESS_ENABLED:true"` before launch. Leave it unset to exercise the default McpAgent handler. Run the read-only checks on `/mcp` with an SDK v1 client and an SDK v2 client pinned to `2026-07-28`. Confirm neither receives an `Mcp-Session-Id`, each sees only its own credentials and permitted tools, and `/sse` stays retired. When switching staging from main, repeat an existing OAuth client's read without clearing its session first.
 
 ## Driving it with the MCP SDK and Inspector
 
