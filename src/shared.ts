@@ -27,7 +27,8 @@ export async function callApi<
   params: Request,
   method: M,
   endpoint: P,
-  env?: AppEnv
+  env?: AppEnv,
+  signal?: AbortSignal
 ): Promise<{ data: Response; ok: true } | { errors: unknown[]; ok: false }> {
   headers["User-Agent"] = vantageUserAgent;
 
@@ -48,6 +49,7 @@ export async function callApi<
     headers["Content-Type"] = "application/json";
   }
   const options = {
+    ...(signal ? { signal } : {}),
     method,
     headers,
     body: method !== "GET" ? JSON.stringify(params) : undefined,

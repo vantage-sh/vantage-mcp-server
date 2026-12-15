@@ -6,7 +6,7 @@ type AuthContext = ExecutionContext & {
   props?: { vantageHeaders?: Record<string, string> };
 };
 
-const AGENT_DELEGATION_HEADER = "X-Vantage-Agent-Delegation";
+export const AGENT_DELEGATION_HEADER = "X-Vantage-Agent-Delegation";
 
 function matchesRoute(pathname: string, route: string): boolean {
   return pathname === route || pathname.startsWith(`${route}/`);

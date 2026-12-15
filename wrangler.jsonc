@@ -74,6 +74,7 @@
       "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
       "vars": {
         "MCP_OAUTH_METADATA_ENABLED": "true",
+        "MCP_STATELESS_ENABLED": "true",
         "SELF_CALLBACK_URL": "https://hosted-mcp-staging.vantage.sh/callback",
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
