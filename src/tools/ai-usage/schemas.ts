@@ -35,9 +35,11 @@ export const reportDateIntervalSchema = z
   .optional()
   .describe("Date interval for the report. For a custom range, set to custom and provide start_date and end_date.");
 
-export const startDateSchema = dateValidator("Custom range start date, YYYY-MM-DD.").optional();
+export const startDateSchema = dateValidator(
+  "Custom range start date, YYYY-MM-DD. Use at most seven consecutive days."
+).optional();
 
-export const endDateSchema = dateValidator("Custom range end date, YYYY-MM-DD.").optional();
+export const endDateSchema = dateValidator("Inclusive end date, YYYY-MM-DD, no later than today.").optional();
 
 export const binMinutesSchema = z
   .union([z.literal(15), z.literal(60), z.literal(360), z.literal(1440)])
@@ -52,15 +54,74 @@ export const sortSchema = z.enum(aiUsageSortFields).optional().describe("Field t
 
 export const directionSchema = z.enum(aiUsageSortDirections).optional().describe("Sort direction (asc or desc).");
 
-export const filterSchema = z.string().min(1).optional().describe("JSON-encoded filter for AI Usage data.");
+const secondaryDimensions = ["model", "session_id", "source_provider", "model_provider", "serving_provider"];
+const filterColumns = ["identity", "user", "application", ...secondaryDimensions];
 
-export const groupBySchema = z.string().min(1).optional().describe("Dimension to group AI Usage rows by.");
+function isFilterRule(value: unknown, depth = 0): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value) || depth > 40) return false;
+  const entries = Object.entries(value);
+  if (entries.length === 0) return depth === 0;
+  if (entries.length !== 1) return false;
+  const [operator, operands] = entries[0];
+  if (!Array.isArray(operands) || operands.length === 0) return false;
+  if (operator === "^" || operator === "||") return operands.every((rule) => isFilterRule(rule, depth + 1));
+
+  const [column, target] = operands;
+  if (operands.length !== 2 || typeof column !== "string" || column.includes("\0")) return false;
+  const tag = column.startsWith("resource_tags.") && column.slice("resource_tags.".length).trim().length > 0;
+  if (operator === "!=") return tag && target === null;
+  return (
+    operator === "=" &&
+    (tag || filterColumns.includes(column)) &&
+    typeof target === "string" &&
+    target.trim().length > 0 &&
+    !target.includes("\0")
+  );
+}
+
+export const filterSchema = z
+  .string()
+  .refine((value) => {
+    try {
+      return isFilterRule(JSON.parse(value));
+    } catch {
+      return false;
+    }
+  }, 'Use a JSON filter such as {"=":["model_provider","anthropic"]}.')
+  .optional()
+  .describe(
+    'JSON string. Discover columns and values with list-ai-usage-filters. Use {"=":["model_provider","anthropic"]} or {"=":["resource_tags.team","platform"]}. Match missing tags with {"!=":["resource_tags.team",null]}. Combine rules with {"^":[...]} (AND) or {"||":[...]} (OR). Use {} to clear filters.'
+  );
+
+export const groupBySchema = z
+  .string()
+  .refine((group) => {
+    if (["none", "identity", "developer", "application"].includes(group)) return true;
+    const dimension = group.replace(/^identity\+/, "");
+    return (
+      secondaryDimensions.includes(dimension) || (dimension.startsWith("tag:") && dimension.slice(4).trim().length > 0)
+    );
+  }, "Unsupported AI Usage grouping.")
+  .optional()
+  .describe(
+    "Group by none, identity, developer, application, model, session_id, source_provider, model_provider, serving_provider or tag:<key>. Pair identity with a model, session, provider or tag dimension, e.g. identity+model."
+  );
 
 export const timezoneSchema = z
   .string()
   .min(1)
   .optional()
   .describe("IANA timezone name (e.g. America/New_York or UTC).");
+
+function validateCustomRange(start?: string, end?: string) {
+  if (!start || !end) return;
+  if (start > end) {
+    throw new MCPUserError({ errors: [{ message: "start_date must be on or before end_date" }] });
+  }
+  if (Date.parse(end) - Date.parse(start) >= 7 * 86_400_000) {
+    throw new MCPUserError({ errors: [{ message: "Custom date ranges can cover at most seven days." }] });
+  }
+}
 
 type AiUsageQueryDateRange = {
   start_date?: string;
@@ -81,11 +142,7 @@ export function validateAiUsageQueryDateRange(args: AiUsageQueryDateRange) {
     });
   }
 
-  if (args.start_date !== undefined && args.end_date !== undefined && args.start_date > args.end_date) {
-    throw new MCPUserError({
-      errors: [{ message: "start_date must be on or before end_date" }],
-    });
-  }
+  validateCustomRange(args.start_date, args.end_date);
 }
 
 type AiUsageReportDateRange = {
@@ -113,9 +170,5 @@ export function validateAiUsageReportDateRange(args: AiUsageReportDateRange) {
     });
   }
 
-  if (args.start_date !== undefined && args.end_date !== undefined && args.start_date > args.end_date) {
-    throw new MCPUserError({
-      errors: [{ message: "start_date must be on or before end_date" }],
-    });
-  }
+  validateCustomRange(args.start_date, args.end_date);
 }

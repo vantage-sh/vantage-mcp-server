@@ -47,7 +47,7 @@ const adHocArguments: InferValidators<Validators> = {
   timezone: "America/New_York",
   bin_minutes: 60,
   include_chart: true,
-  filter: '{"model":["claude-sonnet-4"]}',
+  filter: '{"=":["model","claude-sonnet-4"]}',
   sort: "spend",
   direction: "desc",
   page: 1,
@@ -63,6 +63,30 @@ const customDateArguments: InferValidators<Validators> = {
 
 const argumentSchemaTests: SchemaTestTableItem<Validators>[] = [
   { name: "minimal arguments", data: baseArguments },
+  { name: "maximum page size", data: { ...baseArguments, limit: 100 } },
+  {
+    name: "rejects limits above the API maximum",
+    data: { ...baseArguments, limit: 101 },
+    expectedIssues: ["Too big: expected number to be <=100"],
+  },
+  {
+    name: "accepts compound filters and tag grouping",
+    data: {
+      ...baseArguments,
+      group_by: "identity+tag:team",
+      filter: '{"^":[{"=":["model","m"]},{"!=":["resource_tags.team",null]}]}',
+    },
+  },
+  {
+    name: "rejects a filter without an operator",
+    data: { ...baseArguments, filter: '{"model":["m"]}' },
+    expectedIssues: ['Use a JSON filter such as {"=":["model_provider","anthropic"]}.'],
+  },
+  {
+    name: "rejects filter-only dimensions for grouping",
+    data: { ...baseArguments, group_by: "user" },
+    expectedIssues: ["Unsupported AI Usage grouping."],
+  },
   { name: "saved report arguments", data: savedReportArguments },
   { name: "ad hoc relative date arguments", data: adHocArguments },
   { name: "ad hoc custom date arguments", data: customDateArguments },
@@ -138,6 +162,20 @@ const successData: QueryResponse = {
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
   {
+    name: "uses Core defaults when pagination is omitted",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage",
+        method: "GET",
+        params: { ...baseArguments, page: 1, limit: 50 },
+        result: { ok: true, data: successData },
+      },
+    ]),
+    handler: async ({ callExpectingSuccess }) => {
+      await callExpectingSuccess({ ...baseArguments, page: undefined, limit: undefined });
+    },
+  },
+  {
     name: "queries a saved report",
     apiCallHandler: requestsInOrder([
       {
@@ -203,6 +241,16 @@ const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
       });
       expect(error.exception).toEqual({
         errors: [{ message: "date_interval cannot be used together with start_date or end_date" }],
+      });
+    },
+  },
+  {
+    name: "rejects more than seven inclusive days",
+    apiCallHandler: requestsInOrder([]),
+    handler: async ({ callExpectingMCPUserError }) => {
+      const error = await callExpectingMCPUserError({ ...customDateArguments, end_date: "2026-07-08" });
+      expect(error.exception).toEqual({
+        errors: [{ message: "Custom date ranges can cover at most seven days." }],
       });
     },
   },

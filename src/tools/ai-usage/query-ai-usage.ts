@@ -1,7 +1,6 @@
 import z from "zod";
 import paginationData from "../../utils/paginationData";
 import { vantageToken } from "../../utils/zod";
-import { DEFAULT_LIMIT } from "../structure/constants";
 import MCPUserError from "../structure/MCPUserError";
 import registerTool from "../structure/registerTool";
 import {
@@ -41,12 +40,15 @@ export default registerTool({
     end_date: endDateSchema,
     timezone: timezoneSchema,
     bin_minutes: binMinutesSchema,
-    include_chart: z.boolean().optional().describe("Include time-series chart data in the response."),
+    include_chart: z
+      .boolean()
+      .optional()
+      .describe("Include chart series for this page. Summary metrics always cover all matching rows."),
     filter: filterSchema,
     sort: sortSchema,
     direction: directionSchema,
     page: z.number().int().min(1).optional().default(1).describe("Page number, defaults to 1"),
-    limit: z.number().int().min(1).max(1000).optional().default(DEFAULT_LIMIT).describe("Number of rows per page"),
+    limit: z.number().int().min(1).max(100).default(50).describe("Rows per page (default 50, maximum 100)."),
   },
   async execute(args, ctx) {
     validateAiUsageQueryDateRange(args);

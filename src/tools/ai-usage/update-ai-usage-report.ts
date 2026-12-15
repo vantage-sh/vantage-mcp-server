@@ -24,7 +24,7 @@ export default registerTool({
   title: "Update AI Usage Report",
   description,
   annotations: {
-    destructive: false,
+    destructive: true,
     openWorld: false,
     readOnly: false,
   },

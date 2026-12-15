@@ -37,7 +37,7 @@ const validArguments: InferValidators<Validators> = {
   workspace_token: "wrkspc_123",
   title: "Claude Spend",
   group_by: "model",
-  filter: '{"model":["claude-sonnet-4"]}',
+  filter: '{"=":["model","claude-sonnet-4"]}',
   date_interval: "custom",
   start_date: "2026-07-01",
   end_date: "2026-07-07",
@@ -81,7 +81,7 @@ const successData: AIUsageReport = {
   bin_minutes: 60,
   y_axis: "spend",
   chart_kind: "line",
-  filter: { model: ["claude-sonnet-4"] },
+  filter: { "=": ["model", "claude-sonnet-4"] },
 };
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [

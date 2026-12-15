@@ -33,8 +33,8 @@ const minimalArguments: InferValidators<Validators> = {
 const validArguments: InferValidators<Validators> = {
   ai_usage_report_token: "ai_usg_rprt_unsafe/123",
   title: "Updated AI Report",
-  group_by: "user",
-  filter: '{"source_provider":["cursor"]}',
+  group_by: "developer",
+  filter: '{"=":["source_provider","cursor"]}',
   date_interval: "custom",
   start_date: "2026-07-01",
   end_date: "2026-07-07",
@@ -66,14 +66,14 @@ const updatedReport: AIUsageReport = {
   workspace_token: "wrkspc_123",
   created_by_token: "usr_123",
   created_at: "2026-07-01T12:00:00Z",
-  group_by: "user",
+  group_by: "developer",
   date_interval: "custom",
   start_date: "2026-07-01",
   end_date: "2026-07-07",
   bin_minutes: 360,
   y_axis: "usage",
   chart_kind: "bar",
-  filter: { source_provider: ["cursor"] },
+  filter: { "=": ["source_provider", "cursor"] },
 };
 
 const { ai_usage_report_token: _, ...expectedBody } = validArguments;
