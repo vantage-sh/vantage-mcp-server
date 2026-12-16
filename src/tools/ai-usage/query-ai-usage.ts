@@ -55,7 +55,9 @@ export default registerTool({
     const { groupings, ...rest } = args;
     const params = {
       ...rest,
-      ...(groupings !== undefined ? { groupings: groupings.length === 0 ? ("" as const) : groupings } : {}),
+      ...(groupings !== undefined
+        ? { groupings: groupings.length === 0 ? ("" as unknown as string[]) : groupings }
+        : {}),
     };
 
     const response = await ctx.callVantageApi("/v2/ai_usage", params, "GET");

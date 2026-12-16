@@ -1,3 +1,4 @@
+import type { AIUsageReport } from "@vantage-sh/vantage-client";
 import { expect } from "vitest";
 import tool from "../../../src/tools/ai-usage/list-ai-usage-reports";
 import {
@@ -9,7 +10,6 @@ import {
   type SchemaTestTableItem,
   testTool,
 } from "../../../src/utils/testing";
-import type { AIUsageReport } from "../../../src/utils/vantage-api-types";
 
 type Validators = ExtractValidators<typeof tool>;
 type OutputSchema = ExtractOutputSchema<typeof tool>;

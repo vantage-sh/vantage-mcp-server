@@ -59,8 +59,8 @@ export const sortSchema = z.enum(aiUsageSortFields).optional().describe("Field t
 
 export const directionSchema = z.enum(aiUsageSortDirections).optional().describe("Sort direction (asc or desc).");
 
-const secondaryDimensions = ["model", "session_id", "source_provider", "model_provider", "serving_provider"];
-const filterColumns = ["identity", "user", "application", ...secondaryDimensions];
+const secondaryDimensions = ["model", "session_id", "source_provider", "model_provider", "serving_provider"] as const;
+const filterColumns = ["identity", "user", "application", ...secondaryDimensions] as const;
 export const filterDimensionSchema = z
   .enum([...filterColumns, "tag"])
   .optional()
@@ -84,7 +84,7 @@ function isFilterRule(value: unknown, depth = 0): boolean {
   if (operator === "!=") return tag && target === null;
   return (
     operator === "=" &&
-    (tag || filterColumns.includes(column)) &&
+    (tag || (filterColumns as readonly string[]).includes(column)) &&
     typeof target === "string" &&
     target.trim().length > 0 &&
     !target.includes("\0")

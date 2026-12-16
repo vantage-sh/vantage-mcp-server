@@ -1,8 +1,7 @@
-import { pathEncode } from "@vantage-sh/vantage-client";
+import { type AIUsageReport, pathEncode } from "@vantage-sh/vantage-client";
 import { expect } from "vitest";
 import tool from "../../../src/tools/ai-usage/get-ai-usage-report";
 import { requestsInOrder, testTool } from "../../../src/utils/testing";
-import type { AIUsageReport } from "../../../src/utils/vantage-api-types";
 
 const report: AIUsageReport = {
   token: "ai_usg_rprt_123",
