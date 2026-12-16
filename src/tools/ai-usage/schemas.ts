@@ -20,7 +20,10 @@ export const aiUsageSortFields = [
   "cache_hit_rate",
   "input_output_ratio",
   "name",
-  "model",
+  "timestamp",
+  "input_tokens",
+  "output_tokens",
+  "cached_tokens",
 ] as const;
 
 export const aiUsageSortDirections = ["asc", "desc"] as const;
@@ -102,18 +105,30 @@ export const filterSchema = z
     'JSON string. Discover columns and values with list-ai-usage-filters. Use {"=":["model_provider","anthropic"]} or {"=":["resource_tags.team","platform"]}. Match missing tags with {"!=":["resource_tags.team",null]}. Combine rules with {"^":[...]} (AND) or {"||":[...]} (OR). Use {} to clear filters.'
   );
 
-export const groupBySchema = z
-  .string()
-  .refine((group) => {
-    if (["none", "identity", "developer", "application"].includes(group)) return true;
-    const dimension = group.replace(/^identity\+/, "");
-    return (
-      secondaryDimensions.includes(dimension) || (dimension.startsWith("tag:") && dimension.slice(4).trim().length > 0)
-    );
-  }, "Unsupported AI Usage grouping.")
+const directGroupingDimensions = ["identity", ...secondaryDimensions];
+const identityOnlyDimensions = ["developer", "application"];
+
+function isValidGroupings(groupings: string[]): boolean {
+  if (groupings.length > 5) return false;
+  if (new Set(groupings).size !== groupings.length) return false;
+  if (groupings.length === 1 && identityOnlyDimensions.includes(groupings[0])) return true;
+  return groupings.every(
+    (value) =>
+      directGroupingDimensions.includes(value) ||
+      (value.startsWith("tag:") && value.slice(4).trim().length > 0 && !value.includes("\0"))
+  );
+}
+
+export const groupingsSchema = z
+  .array(z.string())
+  .max(5)
+  .refine(
+    isValidGroupings,
+    "Must contain up to 5 distinct dimensions (identity, model, session_id, source_provider, model_provider, serving_provider, or tag:<key>). Use developer or application alone."
+  )
   .optional()
   .describe(
-    "Group by none, identity, developer, application, model, session_id, source_provider, model_provider, serving_provider or tag:<key>. Pair identity with a model, session, provider or tag dimension, e.g. identity+model."
+    "Up to 5 distinct grouping dimensions in order: identity, model, session_id, source_provider, model_provider, serving_provider, or tag:<key>. Use developer or application alone. Pass [] to clear a saved grouping."
   );
 
 export const timezoneSchema = z

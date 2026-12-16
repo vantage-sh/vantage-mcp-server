@@ -20,7 +20,7 @@ type OutputSchema = ExtractOutputSchema<typeof tool>;
 const minimalArguments: InferValidators<Validators> = {
   ai_usage_report_token: "ai_usg_rprt_123",
   title: undefined,
-  group_by: undefined,
+  groupings: undefined,
   filter: undefined,
   date_interval: undefined,
   start_date: undefined,
@@ -33,7 +33,7 @@ const minimalArguments: InferValidators<Validators> = {
 const validArguments: InferValidators<Validators> = {
   ai_usage_report_token: "ai_usg_rprt_unsafe/123",
   title: "Updated AI Report",
-  group_by: "developer",
+  groupings: ["developer"],
   filter: '{"=":["source_provider","cursor"]}',
   date_interval: "custom",
   start_date: "2026-07-01",
@@ -66,7 +66,7 @@ const updatedReport: AIUsageReport = {
   workspace_token: "wrkspc_123",
   created_by_token: "usr_123",
   created_at: "2026-07-01T12:00:00Z",
-  group_by: "developer",
+  groupings: ["developer"],
   date_interval: "custom",
   start_date: "2026-07-01",
   end_date: "2026-07-07",
@@ -133,7 +133,7 @@ const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
         endpoint: `/v2/ai_usage_reports/${pathEncode("ai_usg_rprt_123")}`,
         params: {
           title: undefined,
-          group_by: undefined,
+          groupings: undefined,
           filter: undefined,
           date_interval: undefined,
           start_date: undefined,

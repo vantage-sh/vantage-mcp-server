@@ -49,7 +49,7 @@ const report: AIUsageReport = {
   workspace_token: "wrkspc_123",
   created_by_token: "usr_123",
   created_at: "2026-07-01T12:00:00Z",
-  group_by: "model",
+  groupings: ["model"],
   date_interval: "last_7_days",
   start_date: null,
   end_date: null,

@@ -20,14 +20,12 @@ type QueryResponse = ResponseBodyForPathAndMethod<"/v2/ai_usage", "GET">;
 const baseArguments: InferValidators<Validators> = {
   ai_usage_report_token: undefined,
   workspace_token: undefined,
-  group_by: undefined,
+  groupings: undefined,
   date_interval: undefined,
   start_date: undefined,
   end_date: undefined,
   timezone: undefined,
   bin_minutes: undefined,
-  include_chart: undefined,
-  chart_metric: undefined,
   filter: undefined,
   sort: undefined,
   direction: undefined,
@@ -43,11 +41,10 @@ const savedReportArguments: InferValidators<Validators> = {
 const adHocArguments: InferValidators<Validators> = {
   ...baseArguments,
   workspace_token: "wrkspc_123",
-  group_by: "model",
+  groupings: ["model", "tag:team"],
   date_interval: "last_7_days",
   timezone: "America/New_York",
   bin_minutes: 60,
-  include_chart: true,
   filter: '{"=":["model","claude-sonnet-4"]}',
   sort: "spend",
   direction: "desc",
@@ -71,22 +68,50 @@ const argumentSchemaTests: SchemaTestTableItem<Validators>[] = [
     expectedIssues: ["Too big: expected number to be <=100"],
   },
   {
-    name: "accepts compound filters and tag grouping",
+    name: "accepts compound filters and multi-dimension groupings",
     data: {
       ...baseArguments,
-      group_by: "identity+tag:team",
+      groupings: ["identity", "model", "tag:team"],
       filter: '{"^":[{"=":["model","m"]},{"!=":["resource_tags.team",null]}]}',
     },
+  },
+  {
+    name: "accepts empty groupings to clear a saved report grouping",
+    data: { ...baseArguments, groupings: [] },
+  },
+  {
+    name: "accepts developer alone",
+    data: { ...baseArguments, groupings: ["developer"] },
+  },
+  {
+    name: "accepts new time-series sort fields",
+    data: { ...baseArguments, sort: "timestamp" },
+  },
+  {
+    name: "rejects developer paired with another dimension",
+    data: { ...baseArguments, groupings: ["developer", "model"] },
+    expectedIssues: [
+      "Must contain up to 5 distinct dimensions (identity, model, session_id, source_provider, model_provider, serving_provider, or tag:<key>). Use developer or application alone.",
+    ],
+  },
+  {
+    name: "rejects duplicate grouping dimensions",
+    data: { ...baseArguments, groupings: ["model", "model"] },
+    expectedIssues: [
+      "Must contain up to 5 distinct dimensions (identity, model, session_id, source_provider, model_provider, serving_provider, or tag:<key>). Use developer or application alone.",
+    ],
+  },
+  {
+    name: "rejects filter-only dimensions for grouping",
+    data: { ...baseArguments, groupings: ["user"] },
+    expectedIssues: [
+      "Must contain up to 5 distinct dimensions (identity, model, session_id, source_provider, model_provider, serving_provider, or tag:<key>). Use developer or application alone.",
+    ],
   },
   {
     name: "rejects a filter without an operator",
     data: { ...baseArguments, filter: '{"model":["m"]}' },
     expectedIssues: ['Use a JSON filter such as {"=":["model_provider","anthropic"]}.'],
-  },
-  {
-    name: "rejects filter-only dimensions for grouping",
-    data: { ...baseArguments, group_by: "user" },
-    expectedIssues: ["Unsupported AI Usage grouping."],
   },
   { name: "saved report arguments", data: savedReportArguments },
   { name: "ad hoc relative date arguments", data: adHocArguments },
@@ -108,9 +133,9 @@ const argumentSchemaTests: SchemaTestTableItem<Validators>[] = [
   },
   {
     name: "rejects invalid sort field",
-    data: { ...adHocArguments, sort: "invalid" as any },
+    data: { ...adHocArguments, sort: "model" as any },
     expectedIssues: [
-      'Invalid option: expected one of "spend"|"tokens"|"spans"|"cost_per_1m"|"cache_hit_rate"|"input_output_ratio"|"name"|"model"',
+      'Invalid option: expected one of "spend"|"tokens"|"spans"|"cost_per_1m"|"cache_hit_rate"|"input_output_ratio"|"name"|"timestamp"|"input_tokens"|"output_tokens"|"cached_tokens"',
     ],
   },
   poisonOneValue(customDateArguments, "start_date", dateValidatorPoisoner),
@@ -120,112 +145,30 @@ const argumentSchemaTests: SchemaTestTableItem<Validators>[] = [
 const successData: QueryResponse = {
   links: {
     self: "https://api.vantage.sh/v2/ai_usage?page=1",
+    first: "https://api.vantage.sh/v2/ai_usage?page=1",
     next: "https://api.vantage.sh/v2/ai_usage?page=2",
+    last: null,
     prev: null,
   },
-  query: {
-    group_by: "model",
-    start_date: "2026-07-01",
-    end_date: "2026-07-07",
-    date_interval: "last_7_days",
-    timezone: "America/New_York",
-    bin_minutes: 60,
-    filter: {},
-  },
-  metrics: {
-    population: 10,
-    total_spend: 123.45,
-    total_usage: 500000,
-    average_spend: 12.345,
-    average_cost: 0.25,
-    average_cache: 0.4,
-    average_ratio: 2.5,
-  },
-  rows: [
+  ai_usage: [
     {
-      name: "claude-sonnet-4",
+      timestamp: "2026-07-01T00:00:00Z",
       model: "claude-sonnet-4",
-      model_providers: ["anthropic"],
-      serving_providers: ["anthropic"],
-      source_providers: ["cursor"],
+      tags: { team: "platform" },
+      spans: 12,
+      input_tokens: 300000,
+      output_tokens: 100000,
+      cached_tokens: 135000,
+      tokens: 400000,
       spend: 100.0,
-      usage: 400000,
-      cost: 0.25,
-      cache: 0.45,
-      ratio: 3.0,
+      cost_per_1m: 250.0,
+      cache_hit_rate: 45.0,
+      input_output_ratio: 3.0,
     },
   ],
-  chart: {
-    series: ["claude-sonnet-4"],
-    points: [
-      {
-        date: "2026-07-01",
-        minute: 0,
-        timestamp: "2026-07-01T00:00:00Z",
-        spend: [100],
-        usage: [400000],
-        cache: [null],
-        cost: [0.25],
-        ratio: [3],
-      },
-    ],
-  },
 };
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
-  {
-    name: "uses smaller chart defaults and returns only the requested metric",
-    apiCallHandler: requestsInOrder([
-      {
-        endpoint: "/v2/ai_usage",
-        params: { ...baseArguments, include_chart: true, bin_minutes: 360, limit: 5 },
-        method: "GET",
-        result: { ok: true, data: successData },
-      },
-    ]),
-    handler: async ({ callExpectingSuccess }) => {
-      const result = await callExpectingSuccess({ ...baseArguments, limit: undefined, chart_metric: "usage" });
-      expect(result).toMatchObject({ chart: { series: ["claude-sonnet-4"] } });
-      expect(result).toHaveProperty("chart.points", [
-        { date: "2026-07-01", minute: 0, timestamp: "2026-07-01T00:00:00Z", usage: [400000] },
-      ]);
-    },
-  },
-  {
-    name: "rejects oversized charts with actionable retry instructions",
-    apiCallHandler: requestsInOrder([
-      {
-        endpoint: "/v2/ai_usage",
-        params: adHocArguments,
-        method: "GET",
-        result: {
-          ok: true,
-          data: {
-            ...successData,
-            chart: { series: ["claude-sonnet-4"], points: Array(168).fill(successData.chart?.points[0]) },
-          },
-        },
-      },
-    ]),
-    handler: async ({ callExpectingMCPUserError }) => {
-      const error = await callExpectingMCPUserError(adHocArguments);
-      expect(error.exception).toMatchObject({ errors: [{ message: expect.stringContaining("Reduce limit") }] });
-    },
-  },
-  {
-    name: "uses Core defaults when pagination is omitted",
-    apiCallHandler: requestsInOrder([
-      {
-        endpoint: "/v2/ai_usage",
-        method: "GET",
-        params: { ...baseArguments, page: 1, limit: 50 },
-        result: { ok: true, data: successData },
-      },
-    ]),
-    handler: async ({ callExpectingSuccess }) => {
-      await callExpectingSuccess({ ...baseArguments, page: undefined, limit: undefined });
-    },
-  },
   {
     name: "queries a saved report",
     apiCallHandler: requestsInOrder([
@@ -239,30 +182,43 @@ const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
     handler: async ({ callExpectingSuccess }) => {
       const result = await callExpectingSuccess(savedReportArguments);
       expect(result).toEqual({
-        query: successData.query,
-        metrics: successData.metrics,
-        rows: successData.rows,
-        chart: successData.chart,
+        ai_usage: successData.ai_usage,
         pagination: { hasNextPage: true, nextPage: 2 },
       });
     },
   },
   {
-    name: "queries ad hoc without chart",
+    name: "queries ad hoc with custom dates and no next page",
     apiCallHandler: requestsInOrder([
       {
         endpoint: "/v2/ai_usage",
         params: customDateArguments,
         method: "GET",
-        result: { ok: true, data: { ...successData, chart: undefined, links: {} } },
+        result: { ok: true, data: { ...successData, links: {} } },
       },
     ]),
     handler: async ({ callExpectingSuccess }) => {
       const result = await callExpectingSuccess(customDateArguments);
       expect(result).toEqual({
-        query: successData.query,
-        metrics: successData.metrics,
-        rows: successData.rows,
+        ai_usage: successData.ai_usage,
+        pagination: { hasNextPage: false, nextPage: 0 },
+      });
+    },
+  },
+  {
+    name: "serializes empty groupings as empty string to clear saved report groupings",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: "/v2/ai_usage",
+        params: { ...savedReportArguments, groupings: "" },
+        method: "GET",
+        result: { ok: true, data: { ...successData, links: {} } },
+      },
+    ]),
+    handler: async ({ callExpectingSuccess }) => {
+      const result = await callExpectingSuccess({ ...savedReportArguments, groupings: [] });
+      expect(result).toEqual({
+        ai_usage: successData.ai_usage,
         pagination: { hasNextPage: false, nextPage: 0 },
       });
     },

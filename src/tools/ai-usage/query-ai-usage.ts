@@ -4,12 +4,11 @@ import { vantageToken } from "../../utils/zod";
 import MCPUserError from "../structure/MCPUserError";
 import registerTool from "../structure/registerTool";
 import {
-  aiUsageYAxes,
   binMinutesSchema,
   directionSchema,
   endDateSchema,
   filterSchema,
-  groupBySchema,
+  groupingsSchema,
   relativeDateIntervalSchema,
   sortSchema,
   startDateSchema,
@@ -18,10 +17,8 @@ import {
   validateAiUsageQueryDateRange,
 } from "./schemas";
 
-const MAX_CHART_RESPONSE_BYTES = 48_000;
-
 const description = `
-Queries aggregated Tokenomics (AI Usage) metrics, grouped rows, and optional time-series chart data. Pass a saved AI Usage Report token or query ad hoc with workspace_token, group_by, date range, and filters.
+Queries paginated Tokenomics (AI Usage) time-bucketed rows, returning one row per time bucket and grouping combination with activity. Pass a saved AI Usage Report token or query ad hoc with workspace_token, groupings, date range, and filters.
 `.trim();
 
 export default registerTool({
@@ -38,77 +35,37 @@ export default registerTool({
     workspace_token: vantageToken("workspace", {
       description: usageWorkspaceDescription,
     }).optional(),
-    group_by: groupBySchema,
+    groupings: groupingsSchema,
     date_interval: relativeDateIntervalSchema,
     start_date: startDateSchema,
     end_date: endDateSchema,
     timezone: timezoneSchema,
     bin_minutes: binMinutesSchema.describe(
-      "Bucket size in minutes. Chart requests default to 360, including saved reports."
+      "Bucket interval in minutes (15, 60, 360, or 1440). Defaults to the saved interval or 15."
     ),
-    chart_metric: z.enum(aiUsageYAxes).optional().describe("Include only this chart metric. Implies include_chart."),
-    include_chart: z
-      .boolean()
-      .optional()
-      .describe("Include chart series for this page. Summary metrics always cover all matching rows."),
     filter: filterSchema,
     sort: sortSchema,
     direction: directionSchema,
     page: z.number().int().min(1).optional().default(1).describe("Page number, defaults to 1"),
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .optional()
-      .describe("Rows per page (default 5 with charts, otherwise 50, maximum 100)."),
+    limit: z.number().int().min(1).max(100).optional().describe("Number of rows per page (default 50, maximum 100)."),
   },
   async execute(args, ctx) {
     validateAiUsageQueryDateRange(args);
 
-    const { chart_metric, ...params } = args;
-    if (chart_metric && params.include_chart === false) {
-      throw new MCPUserError({ errors: [{ message: "chart_metric requires include_chart to be enabled." }] });
-    }
-    if (chart_metric) params.include_chart = true;
-    params.limit ??= params.include_chart ? 5 : 50;
-    if (params.include_chart) params.bin_minutes ??= 360;
+    const { groupings, ...rest } = args;
+    const params = {
+      ...rest,
+      ...(groupings !== undefined ? { groupings: groupings.length === 0 ? ("" as const) : groupings } : {}),
+    };
 
     const response = await ctx.callVantageApi("/v2/ai_usage", params, "GET");
     if (!response.ok) {
       throw new MCPUserError({ errors: response.errors });
     }
 
-    const { chart } = response.data;
-    const selected =
-      chart && chart_metric
-        ? {
-            series: chart.series,
-            points: chart.points.map((point) => ({
-              date: point.date,
-              minute: point.minute,
-              timestamp: point.timestamp,
-              [chart_metric]: point[chart_metric],
-            })),
-          }
-        : chart;
-    const result = {
-      query: response.data.query,
-      metrics: response.data.metrics,
-      rows: response.data.rows,
-      ...(selected !== undefined ? { chart: selected } : {}),
+    return {
+      ai_usage: response.data.ai_usage,
       pagination: paginationData(response.data),
     };
-    if (selected && new TextEncoder().encode(JSON.stringify(result, null, 2)).byteLength > MAX_CHART_RESPONSE_BYTES) {
-      throw new MCPUserError({
-        errors: [
-          {
-            message:
-              "Chart response exceeds 48 KB. Reduce limit, choose one chart_metric, increase bin_minutes, or shorten the date range.",
-          },
-        ],
-      });
-    }
-    return result;
   },
 });

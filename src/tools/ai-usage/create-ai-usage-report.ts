@@ -6,7 +6,7 @@ import {
   chartKindSchema,
   endDateSchema,
   filterSchema,
-  groupBySchema,
+  groupingsSchema,
   reportDateIntervalSchema,
   startDateSchema,
   validateAiUsageReportDateRange,
@@ -29,7 +29,7 @@ export default registerTool({
   args: {
     workspace_token: vantageToken("workspace"),
     title: nonempty().describe("Title for the AI Usage Report."),
-    group_by: groupBySchema,
+    groupings: groupingsSchema,
     filter: filterSchema,
     date_interval: reportDateIntervalSchema,
     start_date: startDateSchema,

@@ -17,7 +17,7 @@ type Validators = ExtractValidators<typeof tool>;
 type OutputSchema = ExtractOutputSchema<typeof tool>;
 
 const undefineds = {
-  group_by: undefined,
+  groupings: undefined,
   filter: undefined,
   date_interval: undefined,
   start_date: undefined,
@@ -36,7 +36,7 @@ const minimalArguments: InferValidators<Validators> = {
 const validArguments: InferValidators<Validators> = {
   workspace_token: "wrkspc_123",
   title: "Claude Spend",
-  group_by: "model",
+  groupings: ["model"],
   filter: '{"=":["model","claude-sonnet-4"]}',
   date_interval: "custom",
   start_date: "2026-07-01",
@@ -74,7 +74,7 @@ const successData: AIUsageReport = {
   workspace_token: "wrkspc_123",
   created_by_token: "usr_123",
   created_at: "2026-07-07T20:00:00Z",
-  group_by: "model",
+  groupings: ["model"],
   date_interval: "custom",
   start_date: "2026-07-01",
   end_date: "2026-07-07",

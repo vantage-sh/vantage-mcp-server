@@ -57,7 +57,7 @@ export type AIUsageReport = {
   workspace_token: string;
   created_by_token?: string | null;
   created_at: string;
-  group_by: string;
+  groupings: string[];
   date_interval: string;
   start_date: string | null;
   end_date: string | null;
@@ -67,19 +67,40 @@ export type AIUsageReport = {
   filter: Record<string, unknown>;
 };
 
+export type AIUsageRow = {
+  timestamp: string;
+  source_provider?: string;
+  model_provider?: string;
+  serving_provider?: string;
+  identity?: string;
+  model?: string;
+  session_id?: string;
+  developer?: string;
+  application?: string;
+  tags?: Record<string, string>;
+  spans: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  tokens: number;
+  spend: number | null;
+  cost_per_1m: number | null;
+  cache_hit_rate: number | null;
+  input_output_ratio: number | null;
+};
+
 type AIUsageApi = {
   "/v2/ai_usage": {
     GET: {
       request: {
         ai_usage_report_token?: string;
         workspace_token?: string;
-        group_by?: string;
+        groupings?: string[] | "";
         date_interval?: "today" | "last_3_days" | "last_7_days";
         start_date?: string;
         end_date?: string;
         timezone?: string;
         bin_minutes?: 15 | 60 | 360 | 1440;
-        include_chart?: boolean;
         filter?: string;
         sort?:
           | "spend"
@@ -89,59 +110,23 @@ type AIUsageApi = {
           | "cache_hit_rate"
           | "input_output_ratio"
           | "name"
-          | "model";
+          | "timestamp"
+          | "input_tokens"
+          | "output_tokens"
+          | "cached_tokens";
         direction?: "asc" | "desc";
         page?: number;
         limit?: number;
       };
       response: {
-        links?: { self?: string | null; next?: string | null; prev?: string | null };
-        query: {
-          group_by: string;
-          start_date: string;
-          end_date: string;
-          date_interval: string;
-          timezone: string;
-          bin_minutes: number;
-          filter: Record<string, unknown>;
+        links?: {
+          self?: string | null;
+          first?: string | null;
+          next?: string | null;
+          last?: string | null;
+          prev?: string | null;
         };
-        metrics: {
-          population: number;
-          total_spend: number | null;
-          total_usage: number;
-          average_spend: number | null;
-          average_cost: number | null;
-          average_cache: number | null;
-          average_ratio: number | null;
-        };
-        rows: Array<{
-          name: string;
-          model: string;
-          model_providers: string[];
-          serving_providers: string[];
-          source_providers: string[];
-          spend: number | null;
-          usage: number;
-          cost: number | null;
-          cache: number | null;
-          ratio: number | null;
-          user?: string | null;
-          pull_requests?: number | null;
-          issues_completed?: number | null;
-        }>;
-        chart?: {
-          series: string[];
-          points: Array<{
-            date: string;
-            minute: number;
-            timestamp: string;
-            spend: Array<number | null>;
-            usage: number[];
-            cache: Array<number | null>;
-            cost: Array<number | null>;
-            ratio: Array<number | null>;
-          }>;
-        } | null;
+        ai_usage: AIUsageRow[];
       };
     };
   };
@@ -178,7 +163,7 @@ type AIUsageApi = {
       request: {
         workspace_token: string;
         title: string;
-        group_by?: string;
+        groupings?: string[];
         filter?: string;
         date_interval?: "today" | "last_3_days" | "last_7_days" | "custom";
         start_date?: string;
@@ -196,7 +181,7 @@ type AIUsageApi = {
     PUT: {
       request: {
         title?: string;
-        group_by?: string;
+        groupings?: string[];
         filter?: string;
         date_interval?: "today" | "last_3_days" | "last_7_days" | "custom";
         start_date?: string;

@@ -8,7 +8,7 @@ import {
   chartKindSchema,
   endDateSchema,
   filterSchema,
-  groupBySchema,
+  groupingsSchema,
   reportDateIntervalSchema,
   startDateSchema,
   validateAiUsageReportUpdate,
@@ -31,7 +31,7 @@ export default registerTool({
   args: {
     ai_usage_report_token: vantageToken("ai_usage_report"),
     title: z.string().min(1).optional().describe("Updated title for the AI Usage Report."),
-    group_by: groupBySchema,
+    groupings: groupingsSchema,
     filter: filterSchema,
     date_interval: reportDateIntervalSchema,
     start_date: startDateSchema,
