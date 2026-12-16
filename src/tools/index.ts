@@ -1,6 +1,7 @@
 // This file is auto-generated. Do not edit directly. Run npm run generate-tools-index to update.
 
 import "./access-policies";
+import "./ai-usage";
 import "./annotations";
 import "./anomalies";
 import "./audit-logs";

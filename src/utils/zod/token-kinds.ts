@@ -14,6 +14,10 @@ export const TOKEN_KINDS = {
     prefix: "accss_plcy",
     label: "Access Policy",
   },
+  ai_usage_report: {
+    prefix: "ai_usg_rprt",
+    label: "AI Usage Report",
+  },
   annotation: {
     prefix: "issue",
     label: "Annotation",
