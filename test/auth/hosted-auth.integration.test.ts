@@ -4,21 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/cf-worker";
 import type { AppEnv } from "../../src/env";
 
-vi.mock("agents/mcp", () => {
-  const handler = {
-    fetch: async (_request: Request, _env: unknown, ctx: ExecutionContext & { props?: unknown }) =>
-      Response.json(ctx.props),
-  };
-  return {
-    // biome-ignore lint/complexity/noStaticOnlyClass: The Worker subclasses McpAgent; only its transport is stubbed.
-    McpAgent: class {
-      static serve() {
-        return handler;
-      }
-    },
-  };
-});
-
 vi.mock("@sentry/cloudflare", () => ({
   withSentry: (_options: unknown, handler: unknown) => handler,
   captureMessage: vi.fn(),
@@ -82,20 +67,40 @@ describe("hosted Worker authentication wiring", () => {
     expect(invalid.headers.has("location")).toBe(false);
   });
 
-  it("passes API-token credentials through the deployed provider without a validation fetch", async () => {
-    const core = vi.fn(async () => Response.json({ bearer_token: { scope: ["read"] }, workspaces: [] }));
+  it("routes API-token calls through the stateless SDK without a separate validation fetch", async () => {
+    const core = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ bearer_token: { scope: ["read"] }, workspaces: [] })
+    );
     vi.stubGlobal("fetch", core);
     const response = await worker.fetch(
       new Request("https://mcp.example/mcp", {
-        headers: { Authorization: "Bearer vntg_tkn_service", "X-Vantage-Agent-Delegation": "must-not-forward" },
+        method: "POST",
+        headers: {
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+          Authorization: "Bearer vntg_tkn_service",
+          "X-Vantage-Agent-Delegation": "must-not-forward",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get-myself", arguments: {} },
+        }),
       }),
       env(),
       { waitUntil: vi.fn() } as unknown as ExecutionContext
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ tokenSet: { accessToken: "vntg_tkn_service" } });
-    expect(core).not.toHaveBeenCalled();
+    expect(response.headers.has("Mcp-Session-Id")).toBe(false);
+    expect(await response.text()).toContain('"isError":false');
+    expect(core).toHaveBeenCalledTimes(1);
+    const [url, init] = core.mock.calls[0];
+    expect(url).toBe("https://core.example/v2/me");
+    const headers = new Headers(init.headers);
+    expect(headers.get("Authorization")).toBe("Bearer vntg_tkn_service");
+    expect(headers.has("X-Vantage-Agent-Delegation")).toBe(false);
   });
 
   it.each(["/sse", "/sse/message"])("no longer serves the retired SSE endpoint at %s", async (path) => {

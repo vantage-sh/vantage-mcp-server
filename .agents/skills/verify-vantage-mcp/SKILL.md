@@ -39,9 +39,9 @@ Launch requires `VERIFY_WORK_DIR` inside the ignored `tmp/verify-vantage-mcp/` d
 - Token mode reads `VERIFY_VANTAGE_TOKEN`, then `VERIFY_VANTAGE_TOKEN_FILE` (a plaintext token file), then an active `VANTAGE_MCP_TOKEN=` line in `.dev.vars`. Confirm the token targets the selected Core; `.dev.vars` may contain a production token. Prefer an explicit environment variable or private file for local verification. Never put credential values in command arguments or evidence.
 - Core defaults to `http://localhost:3000`. Override with `VERIFY_API_HOST=<url>`.
 - To flip a Worker flag for one run, set `VERIFY_WORKER_VARS="NAME:value NAME2:value"`. Each pair becomes a `--var`, and `run.env` records them as `WORKER_VARS`.
-- Each run gets its own port, devtools port (port + 1000), Durable Object/KV store, and env file, so oauth and token runs can be up at the same time. Launch refuses a port that is already in use. Never drive a Worker this run did not start, including the user's own `npm run dev` on 8787.
+- Each run gets its own port, devtools port (port + 1000), KV store, and env file, so oauth and token runs can be up at the same time. Launch refuses a port that is already in use. Never drive a Worker this run did not start, including the user's own `npm run dev` on 8787.
 - The script passes `--env-file`, which makes Wrangler skip `.dev.vars`. A token in `.dev.vars` therefore cannot leak into an oauth-mode run, and `.dev.vars` extras such as `DATADOG_API_KEY` are not loaded.
-- Launching from a fresh checkout needs only `npm ci`. Local KV and Durable Objects start empty.
+- Launching from a fresh checkout needs only `npm ci`. Local KV starts empty.
 
 ## Doctor
 
@@ -60,7 +60,7 @@ Use the matching recipe in [features/README.md](features/README.md). The harness
 - **MCP SDK smoke checks:** `npx tsx $S/mcp-smoke.ts "$RUN_DIR" --transports http,stdio --token-file "$VERIFY_WORK_DIR/state/local-core-token"` checks real Core reads, owner gating, resource reads, and transport parity. Hosted calls use the token-mode Worker; stdio gets the explicit Core token and manifest's API host. Omit stdio and the token-file flag when checking only hosted token mode. Read-only by default; `--mutate` opts into folder create/read/delete against an owned local token-mode Worker with loopback Core. See `--help` for delegation and OAuth credentials.
 - **Hosted API/service-token checks:** use an **oauth-mode** run and `npx tsx $S/mcp-smoke.ts "$RUN_DIR" --auth bearer --transports http --token-file "$VERIFY_WORK_DIR/state/local-core-token"`. This exercises the actual direct-bearer resolver; token mode bypasses it. Test personal and service tokens separately and record their types. Service tokens need not have a user's default workspace.
 - **OAuth refresh:** `npx tsx $S/oauth-refresh.ts "$RUN_DIR" --credentials-file "$RUN_DIR/state/oauth.json" --resource-path /mcp` makes one SDK refresh grant and calls the matching transport. Input is private JSON with `client`, `tokens`, and optional `resource`; see `--help`. It saves rotated credentials before later checks, and never retries `invalid_grant`. Obtain credentials through the approved real OAuth login.
-- **Inspector UI** (`npm run inspector`, opens `http://localhost:6274`). Use it for anything that needs a human: the staging login, and eyeballing the consent screen. Its OAuth redirect URIs are `http://localhost:6274/oauth/callback` and `/oauth/callback/debug`.
+- **Inspector UI**. Run `npm run inspector` and use the local URL it prints. Use a disposable client for the staging login and verify its redirect URL before approving consent. Inspector v2 can persist credentials in the system keychain or a local secrets file. Keep them out of evidence.
 
 ## Evidence
 
@@ -123,7 +123,7 @@ $S/verify.sh cleanup "$RUN_DIR"
 $S/verify.sh list                      # every run, and whether it is still up
 ```
 
-Cleanup stops only the process group this run started (Wrangler plus its `workerd` children), deletes `state/` (local KV, Durable Objects, and the env file holding the token), and keeps `evidence/` and `run.env`. Run it after every attempt, including failed ones. Never kill Wrangler or `workerd` by name: the user may have their own dev server up.
+Cleanup stops only the process group this run started (Wrangler plus its `workerd` children), deletes `state/` (local KV and the env file holding the token), and keeps `evidence/` and `run.env`. Run it after every attempt, including failed ones. Never kill Wrangler or `workerd` by name: the user may have their own dev server up.
 
 Repeat cleanup for every local subrun. Staging has no local process group; restore it as required by the staging recipe, stop only locally started Inspector or dependency processes, and remove temporary credentials from the working folder and any staging subfolder's `state/`. Preserve scripts and evidence. `list` recursively shows nested runs and labels staging manifests `external`.
 

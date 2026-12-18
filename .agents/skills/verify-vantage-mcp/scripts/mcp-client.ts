@@ -1,8 +1,6 @@
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { LoggingMessageNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { loopback, type Report, type Run, repoRoot, timeout } from "./support";
 
 type ToolResult = Awaited<ReturnType<Client["callTool"]>>;
@@ -102,9 +100,12 @@ export async function smoke(
   report.evidence.transports = evidence;
   for (const name of options.transports) {
     const path = "/mcp";
-    const client = new Client({ name: "verify-vantage-mcp", version: "1" }, { capabilities: {} });
+    const client = new Client(
+      { name: "verify-vantage-mcp", version: "2" },
+      { versionNegotiation: { mode: "auto" } }
+    );
     const notifications: unknown[] = [];
-    client.setNotificationHandler(LoggingMessageNotificationSchema, (notification) => {
+    client.setNotificationHandler("notifications/message", (notification) => {
       notifications.push(notification);
     });
     const requestInit = { headers: options.headers };
@@ -143,12 +144,13 @@ export async function smoke(
         clearTimeout(timer);
       }
       item.instructions = client.getInstructions();
+      item.protocolVersion = client.getNegotiatedProtocolVersion();
       const tools = await client.listTools({}, { timeout });
       const names = tools.tools.map((tool) => tool.name).sort();
       item.tools = names;
       lists.push(names);
       report.check(`${name}-tools-listed`, names.includes("get-myself") && names.includes("list-workspaces"));
-      const call: CallTool = (tool, args) => client.callTool({ name: tool, arguments: args }, undefined, { timeout });
+      const call: CallTool = (tool, args) => client.callTool({ name: tool, arguments: args }, { timeout });
       const myself = await call("get-myself", {});
       const workspaces = await call("list-workspaces", {});
       item.myself = myself;

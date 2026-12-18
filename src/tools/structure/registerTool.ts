@@ -1,6 +1,7 @@
+import type { McpServer } from "@modelcontextprotocol/server";
 import z from "zod";
 import type { AppEnv } from "../../env";
-import type { ToolHandle, ToolRegistrationHost } from "../../mcp/registration";
+import type { ToolHandle } from "../../mcp/registration";
 import {
   formatErrorsForTelemetry,
   TRACE_STATUS_MESSAGE_MAX_LENGTH,
@@ -53,10 +54,7 @@ export type ToolProperties<Input extends z.ZodRawShape, Output extends z.ZodRawS
   >;
 };
 
-const toolSetups = new Map<
-  string,
-  (server: ToolRegistrationHost, generateContext: () => ToolCallContext) => ToolHandle
->();
+const toolSetups = new Map<string, (server: McpServer, generateContext: () => ToolCallContext) => ToolHandle>();
 
 export type ToolMetadata = Pick<
   ToolProperties<z.ZodRawShape, z.ZodRawShape | undefined>,
@@ -86,7 +84,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
 export default function registerTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape | undefined>(
   toolProps: ToolProperties<Input, Output>
 ): ToolProperties<Input, Output> {
-  const serverSetup = (server: ToolRegistrationHost, generateContext: () => ToolCallContext) => {
+  const serverSetup = (server: McpServer, generateContext: () => ToolCallContext) => {
     return server.registerTool(
       toolProps.name,
       {
@@ -105,8 +103,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
 
       async (args, extra) => {
         const ctx = generateContext();
-        const rawHeaders = extra?.http?.req?.headers ?? extra?.requestInfo?.headers;
-        const headers = rawHeaders ? new Headers(rawHeaders as HeadersInit) : undefined;
+        const headers = extra?.http?.req?.headers;
         const parent = tracer.extractTraceContext(headers);
         const source = headers?.get("x-trace-source") ?? undefined;
 
@@ -124,7 +121,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
           },
           async (span) => {
             try {
-              // Both SDKs validate args against the registered Zod object before calling us.
+              // The SDK validates args against the registered Zod object before calling us.
               const res = await toolProps.execute(args as Parameters<typeof toolProps.execute>[0], ctx);
 
               return {
@@ -174,7 +171,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
 }
 
 export function setupRegisteredTools(
-  server: ToolRegistrationHost,
+  server: McpServer,
   generateContext: () => ToolCallContext
 ): Map<string, ToolHandle> {
   const registered = new Map<string, ToolHandle>();
