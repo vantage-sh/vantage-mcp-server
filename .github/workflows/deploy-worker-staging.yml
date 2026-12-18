@@ -23,4 +23,4 @@ jobs:
           command: deploy --env staging
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.80.0"
+          wranglerVersion: "4.176.0"
