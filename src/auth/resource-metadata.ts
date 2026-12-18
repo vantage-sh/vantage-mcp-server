@@ -2,14 +2,11 @@ import type { OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import type { AppEnv } from "../env";
 
 /**
- * Pin discovery to trusted deployment configuration, including requests on the
- * production alias. Enabling this also enforces exact token audiences.
+ * Use the configured callback origin for discovery and token audiences.
  */
 export function resourceMetadataOptions(
-  env: Pick<AppEnv, "SELF_CALLBACK_URL" | "MCP_OAUTH_METADATA_ENABLED">
+  env: Pick<AppEnv, "SELF_CALLBACK_URL">
 ): Pick<OAuthProviderOptions, "clientIdMetadataDocumentEnabled" | "resourceMetadata"> {
-  if (env.MCP_OAUTH_METADATA_ENABLED !== "true") return {};
-
   const origin = new URL(env.SELF_CALLBACK_URL).origin;
   return {
     clientIdMetadataDocumentEnabled: origin.startsWith("https:"),

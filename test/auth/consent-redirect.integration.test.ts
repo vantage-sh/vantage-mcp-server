@@ -28,6 +28,7 @@ async function registeredConsentPage(redirectUri: string) {
     {
       apiHandler: handler,
       apiRoute: "/mcp",
+      resourceMetadata: { resource: "https://mcp.example/mcp" },
       authorizeEndpoint: "/authorize",
       defaultHandler: handler,
       tokenEndpoint: "/token",
