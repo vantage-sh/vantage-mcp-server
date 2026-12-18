@@ -8,7 +8,7 @@ Self-hosted users run the server on their own machine with a Vantage API token, 
 - `stdio-protocol`: the bundled SDK v2 server accepts both legacy `initialize` and the 2026-07-28 `server/discover` handshake.
 - `stdio-tools-list`: `tools/list` returns the registered tools, with Access Policy tools only for account owners.
 - `stdio-tool-call`: `get-myself` returns Core data as the token's user.
-- `stdio-anomaly-skill` serves the same verified `investigate-cost-anomaly` Markdown as the Worker.
+- `stdio-anomaly-skill` serves the same verified `anomaly-investigation` Markdown as the Worker.
 - `stdio-resources`: resources list and read as on the hosted Worker.
 
 ## How to get to it (user POV)

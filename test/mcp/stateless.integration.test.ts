@@ -458,11 +458,19 @@ it.each(["2025-11-25", "2026-07-28"])(
       expect(core).not.toHaveBeenCalled();
 
       for (const call of [
-        {
-          name: "list-anomalies",
-          arguments: { cost_report_token: "rprt_123", start_date: "2026-10-01", end_date: "2026-10-31" },
-        },
         { name: "get-anomaly", arguments: { anomaly_alert_token: "anmly_alrt_123" } },
+        { name: "get-provider-resource", arguments: { resource_token: "prvdr_rsrc_123", include_cost: true } },
+        { name: "get-cost-report", arguments: { cost_report_token: "rprt_123" } },
+        {
+          name: "list-costs",
+          arguments: {
+            cost_report_token: "rprt_123",
+            start_date: "2025-02-12",
+            end_date: "2025-02-26",
+            date_bin: "day",
+            groupings: ["provider", "service"],
+          },
+        },
       ]) {
         expect(await client.callTool(call)).toMatchObject({
           isError: true,
@@ -476,8 +484,10 @@ it.each(["2025-11-25", "2026-07-28"])(
           new Headers(init.headers).get("authorization"),
         ])
       ).toEqual([
-        ["/v2/anomaly_alerts", "GET", "Bearer member"],
         ["/v2/anomaly_alerts/anmly_alrt_123", "GET", "Bearer member"],
+        ["/v2/resources/prvdr_rsrc_123", "GET", "Bearer member"],
+        ["/v2/cost_reports/rprt_123", "GET", "Bearer member"],
+        ["/v2/costs", "GET", "Bearer member"],
       ]);
     } finally {
       await client.close();

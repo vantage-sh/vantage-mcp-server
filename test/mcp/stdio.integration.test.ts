@@ -9,12 +9,13 @@ import { expect, it } from "vitest";
 import { skillCapabilities, verifySkillCatalog } from "./skills";
 
 it.each([
-  { version: "2025-11-25", owner: false, skills: true },
-  { version: "2026-07-28", owner: false, skills: true },
-  { version: "2026-07-28", owner: true, skills: false },
+  { entry: "tsx", version: "2025-11-25", owner: false, skills: true },
+  { entry: "bundled", version: "2025-11-25", owner: false, skills: true },
+  { entry: "bundled", version: "2026-07-28", owner: false, skills: true },
+  { entry: "bundled", version: "2026-07-28", owner: true, skills: false },
 ])(
-  "serves the bundled SDK v2 stdio server to a $version client (owner=$owner)",
-  async ({ version, owner, skills }) => {
+  "serves the $entry SDK v2 stdio server to a $version client (owner=$owner)",
+  async ({ entry, version, owner, skills }) => {
     const requests: { path: string; authorization: string | undefined }[] = [];
     const api = createServer((req, res) => {
       requests.push({ path: req.url!, authorization: req.headers.authorization });
@@ -34,16 +35,18 @@ it.each([
       }
     );
     try {
-      buildSync({
-        entryPoints: [resolve("src/local.ts")],
-        bundle: true,
-        platform: "node",
-        target: "node20",
-        outfile: bundle,
-      });
+      if (entry === "bundled") {
+        buildSync({
+          entryPoints: [resolve("src/local-bundled.ts")],
+          bundle: true,
+          platform: "node",
+          target: "node20",
+          outfile: bundle,
+        });
+      }
       const options = {
         command: process.execPath,
-        args: [bundle],
+        args: entry === "bundled" ? [bundle] : ["--import", "tsx", resolve("src/local.ts")],
         env: { VANTAGE_TOKEN: "stdio-test-token", VANTAGE_API_HOST: `http://127.0.0.1:${address.port}` },
         stderr: "pipe" as const,
       };

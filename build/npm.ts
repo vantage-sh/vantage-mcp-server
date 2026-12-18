@@ -20,7 +20,7 @@ const packageJson = {
 
 try {
     buildSync({
-        entryPoints: [join(__dirname, "../src/local.ts")],
+        entryPoints: [join(__dirname, "../src/local-bundled.ts")],
         bundle: true,
         sourcemap: true,
         minify: true,

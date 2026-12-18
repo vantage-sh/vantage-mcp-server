@@ -8,7 +8,7 @@ import { ACCESS_POLICY_TOOL_NAMES, hideAccessPolicyToolsFromNonOwners } from "..
 import { AI_USAGE_TOOL_NAMES, hideAIUsageToolsWhenDisabled } from "../tools/ai-usage/gating";
 import { setupRegisteredTools, type ToolCallContext } from "../tools/structure/registerTool";
 import "../tools";
-import { getSkillCatalog } from "./skills";
+import { getSkillCatalog } from "../skills";
 
 type McpApiHandler = {
   fetch(request: Request, env: AppEnv, ctx: ExecutionContext): Response | Promise<Response>;

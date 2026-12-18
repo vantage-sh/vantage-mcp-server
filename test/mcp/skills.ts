@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { Client } from "@modelcontextprotocol/client";
 import { SKILLS_EXTENSION_ID, SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { expect } from "vitest";
-import { investigateCostAnomaly } from "../../src/mcp/skills";
+
+const anomalyInvestigation = readFileSync("src/skills/anomaly-investigation/SKILL.md", "utf8");
 
 export const skillCapabilities = { extensions: { [SKILLS_EXTENSION_ID]: {} } };
-const directory = "skill://vantage/investigate-cost-anomaly";
+const directory = "skill://vantage/anomaly-investigation";
 const uri = `${directory}/SKILL.md`;
 
 export async function verifySkillCatalog(client: Client) {
@@ -15,13 +17,17 @@ export async function verifySkillCatalog(client: Client) {
   const listing = await skills.list();
   const file = {
     uri,
-    size: Buffer.byteLength(investigateCostAnomaly),
-    digest: `sha256:${createHash("sha256").update(investigateCostAnomaly).digest("hex")}`,
+    size: Buffer.byteLength(anomalyInvestigation),
+    digest: `sha256:${createHash("sha256").update(anomalyInvestigation).digest("hex")}`,
   };
   expect(listing.skills).toEqual([
     {
       uri,
-      frontmatter: { name: "investigate-cost-anomaly", description: expect.stringContaining("cost anomaly") },
+      frontmatter: {
+        name: "anomaly-investigation",
+        description: expect.stringContaining("cost anomaly"),
+        tools: ["get-anomaly", "get-provider-resource", "get-cost-report", "list-costs"],
+      },
       resources: [file],
     },
   ]);
@@ -30,7 +36,7 @@ export async function verifySkillCatalog(client: Client) {
   );
   const { skill } = await skills.get(uri);
   expect(skill).toEqual(listing.skills[0]);
-  expect(await skills.read(skill)).toMatchObject({ verified: true, text: investigateCostAnomaly });
+  expect(await skills.read(skill)).toMatchObject({ verified: true, text: anomalyInvestigation });
   expect((await skills.readDirectory(directory)).resources).toMatchObject([{ uri, mimeType: "text/markdown" }]);
 
   await expect(skills.get("skill://vantage/unknown/SKILL.md")).rejects.toMatchObject({ code: -32602 });
