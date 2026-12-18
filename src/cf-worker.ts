@@ -1,8 +1,4 @@
-import OAuthProvider, {
-  getOAuthApi,
-  type OAuthHelpers,
-  type OAuthProviderOptions,
-} from "@cloudflare/workers-oauth-provider";
+import OAuthProvider, { type OAuthHelpers, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as Sentry from "@sentry/cloudflare";
 import { McpAgent } from "agents/mcp";
@@ -39,8 +35,8 @@ import type {
 // Side effect import to register all tools
 import "./tools";
 
-// Pin the @cloudflare/workers-oauth-provider 0.10.3 defaults as of 2026-12-14 for the migration.
-// KV removes each client registration after 90 days.
+// These match @cloudflare/workers-oauth-provider 1.5.0 defaults as of 2026-12-17.
+// New dynamic client registrations expire after 90 days unless renewed by the provider.
 const CLIENT_REGISTRATION_TTL_SECONDS = 90 * 24 * 60 * 60;
 // Refresh tokens expire 30 days after the initial code exchange, even if rotated.
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -101,6 +97,8 @@ function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
   const oauthOptions: OAuthProviderOptions<AppEnv> = {
     ...resourceMetadataOptions(env),
     apiHandlers: { "/mcp": mcpHandler },
+    // Keep supporting registered native callbacks such as cursor://.
+    allowPrivateUseRedirectUris: true,
     authorizeEndpoint: "/authorize",
     clientRegistrationCallback: ({ clientMetadata }) => {
       const description = validateClientRegistration(clientMetadata);
@@ -148,7 +146,7 @@ function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
     refreshTokenTTL: REFRESH_TOKEN_TTL_SECONDS,
     resolveExternalToken: resolveVantageToken,
     tokenEndpoint: "/token",
-    tokenExchangeCallback: (options) => tokenExchangeCallback(options, env, () => getOAuthApi(oauthOptions, env)),
+    tokenExchangeCallback,
   };
   return new OAuthProvider<AppEnv>(oauthOptions);
 }

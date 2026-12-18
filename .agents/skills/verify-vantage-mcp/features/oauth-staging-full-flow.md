@@ -40,12 +40,12 @@ Preconditions:
 
 ## Canonical resource metadata and CIMD
 
-Staging enables `MCP_OAUTH_METADATA_ENABLED` and `global_fetch_strictly_public` by default. Test the deployed revision directly.
+Hosted HTTPS deployments enable CIMD with `global_fetch_strictly_public`. Test the deployed revision directly.
 
 - Before deploying, confirm a read-only tool call succeeds with an existing client on the staging `/mcp` URL. Retry with the same connection after deploying, before clearing any OAuth state.
 - Check that protected resource discovery advertises `https://hosted-mcp-staging.vantage.sh/mcp` and that the authorization server advertises `client_id_metadata_document_supported: true`.
 - Use a fresh client with an HTTPS client ID and check that consent shows the expected client ID domain. Repeat with a dynamically registered client and check that no client ID domain is shown. Complete sign-in and a read-only tool call for each, then check refresh using the procedure above.
-- Use a disposable HTTPS client. It cannot refresh while CIMD is disabled.
+- Keep the HTTPS metadata document available until the refresh check finishes.
 
 ## Gotchas
 

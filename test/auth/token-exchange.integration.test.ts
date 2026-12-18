@@ -38,10 +38,11 @@ describe("OAuth refresh endpoint", () => {
     const providerOptions: OAuthProviderOptions<typeof env> = {
       apiHandler: handler,
       apiRoute: "/mcp",
+      resourceMetadata: { resource: "https://mcp.example/mcp" },
       authorizeEndpoint: "/authorize",
       defaultHandler: handler,
       tokenEndpoint: "/token",
-      tokenExchangeCallback: (options) => tokenExchangeCallback(options, env, () => getOAuthApi(providerOptions, env)),
+      tokenExchangeCallback,
     };
     const provider = new OAuthProvider(providerOptions);
     const helpers = getOAuthApi(providerOptions, env);

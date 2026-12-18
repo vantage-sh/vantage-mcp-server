@@ -28,7 +28,7 @@ function makeKv() {
   };
 }
 
-function makeProvider(resource?: string) {
+function makeProvider() {
   const env = { OAUTH_KV: makeKv(), VANTAGE_API_HOST: "https://core.example" };
   const mcp = vi.fn(async () => new Response("mcp"));
   const defaultHandler = vi.fn(async () => new Response("authorization reached"));
@@ -39,7 +39,7 @@ function makeProvider(resource?: string) {
     defaultHandler: { fetch: defaultHandler },
     tokenEndpoint: "/token",
     resolveExternalToken: resolveVantageToken,
-    ...(resource ? { resourceMetadata: { resource } } : {}),
+    resourceMetadata: { resource: "https://mcp.example/mcp" },
   };
   const provider = new OAuthProvider(options);
   const router = createAuthRouter(provider, { fetch: mcp });
@@ -128,7 +128,7 @@ describe("OAuth provider behind the authentication router", () => {
       "fetch",
       vi.fn(async () => new Response())
     );
-    const { fetch, mcp } = makeProvider("https://mcp.example/mcp");
+    const { fetch, mcp } = makeProvider();
     const headers = { Authorization: "Bearer vntg_tkn_service" };
     expect((await fetch("/mcp", headers)).status).toBe(200);
     expect(mcp).toHaveBeenCalledOnce();

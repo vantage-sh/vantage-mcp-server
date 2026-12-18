@@ -42,8 +42,8 @@ Preconditions:
 
 ## Canonical resource metadata
 
-Run the consent walk once with the default settings and again with a fresh Worker started by `VERIFY_WORKER_VARS="MCP_OAUTH_METADATA_ENABLED:true" "$S/verify.sh" launch oauth 8790`. Run doctor for each launch.
+The provider always binds grants to the configured `/mcp` resource. Use the same Worker as the consent walk.
 
-- In the enabled run, inspect the protected resource discovery response in `exchanges.jsonl`. Expect the run's `/mcp` URL, its origin as the only authorization server, the header bearer method and the name `Vantage Hosted MCP Server`.
-- Repeat a registered client's authorization request with the resource path changed to `/sse`. With the flag enabled, expect `invalid_target` at the registered callback and no consent form. Inspect the redirect without following it. The retired transport stays unavailable in both modes.
+- Inspect the protected resource discovery response in `exchanges.jsonl`. Expect the run's `/mcp` URL, its origin as the only authorization server, the header bearer method and the name `Vantage Hosted MCP Server`.
+- Repeat a registered client's authorization request with the resource path changed to `/sse`. Expect `invalid_target` at the registered callback and no consent form. Inspect the redirect without following it. The retired transport stays unavailable throughout.
 - Local HTTP runs keep Client ID Metadata Documents (CIMD) disabled. Dynamic registration through `/register` should still reach consent without a client ID domain. Use the [staging flow](oauth-staging-full-flow.md) to verify HTTPS client IDs.

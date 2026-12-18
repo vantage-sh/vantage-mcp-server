@@ -33,20 +33,7 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
       throw error;
     }
 
-    if (!error.redirectUri) {
-      return c.text(error.description, 400);
-    }
-
-    const redirectUri = new URL(error.redirectUri);
-    redirectUri.searchParams.set("error", error.code);
-    redirectUri.searchParams.set("error_description", error.description);
-    if (error.state) {
-      redirectUri.searchParams.set("state", error.state);
-    }
-    if (error.issuer) {
-      redirectUri.searchParams.set("iss", error.issuer);
-    }
-    return c.redirect(redirectUri.toString());
+    return error.redirectTo ? c.redirect(error.redirectTo) : c.text(error.description, 400);
   }
 
   const client = await c.env.OAUTH_PROVIDER.lookupClient(mcpClientAuthRequest.clientId);

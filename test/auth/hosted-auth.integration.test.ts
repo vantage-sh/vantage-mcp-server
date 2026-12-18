@@ -37,6 +37,51 @@ function env() {
 describe("hosted Worker authentication wiring", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("keeps native client registration and redirects resource errors only to registered callbacks", async () => {
+    const bindings = env();
+    const records = new Map<string, string>();
+    bindings.OAUTH_KV = {
+      async get(key: string, options?: { type?: string }) {
+        const value = records.get(key);
+        return options?.type === "json" && value ? JSON.parse(value) : (value ?? null);
+      },
+      async put(key: string, value: string) {
+        records.set(key, value);
+      },
+    } as unknown as KVNamespace;
+    const request = (path: string, init?: RequestInit) =>
+      worker.fetch(new Request(`https://mcp.example${path}`, init), bindings, {
+        waitUntil: vi.fn(),
+      } as unknown as ExecutionContext);
+    const callback = "cursor://anysphere.cursor-mcp/oauth/callback";
+    const registration = await request("/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ redirect_uris: [callback], token_endpoint_auth_method: "none" }),
+    });
+    expect(registration.status).toBe(201);
+    const { client_id } = (await registration.json()) as { client_id: string };
+    const params = new URLSearchParams({
+      client_id,
+      response_type: "code",
+      redirect_uri: callback,
+      resource: "https://mcp.example/sse",
+      code_challenge: "c".repeat(43),
+      code_challenge_method: "S256",
+      state: "test",
+    });
+    const rejected = await request(`/authorize?${params}`);
+    expect(rejected.status).toBe(302);
+    const location = new URL(rejected.headers.get("location")!);
+    expect(location.href.split("?")[0]).toBe(callback);
+    expect(location.searchParams.get("error")).toBe("invalid_target");
+    expect(location.searchParams.get("state")).toBe("test");
+    params.set("redirect_uri", "https://unregistered.example/callback");
+    const invalid = await request(`/authorize?${params}`);
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.has("location")).toBe(false);
+  });
+
   it("passes API-token credentials through the deployed provider without a validation fetch", async () => {
     const core = vi.fn(async () => Response.json({ bearer_token: { scope: ["read"] }, workspaces: [] }));
     vi.stubGlobal("fetch", core);

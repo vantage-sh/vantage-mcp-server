@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderConsentScreen } from "../../src/auth/consent-screen";
 import { resourceMetadataOptions } from "../../src/auth/resource-metadata";
 
-function makeProvider(callbackUrl = "https://mcp.vantage.sh/callback", enabled = "true") {
+function makeProvider(callbackUrl = "https://mcp.vantage.sh/callback") {
   const values = new Map<string, string>();
   const env = {
     OAUTH_KV: {
@@ -28,7 +28,7 @@ function makeProvider(callbackUrl = "https://mcp.vantage.sh/callback", enabled =
   };
   const handler = { fetch: async () => new Response("ok") };
   const options: OAuthProviderOptions<typeof env> = {
-    ...resourceMetadataOptions({ SELF_CALLBACK_URL: callbackUrl, MCP_OAUTH_METADATA_ENABLED: enabled }),
+    ...resourceMetadataOptions({ SELF_CALLBACK_URL: callbackUrl }),
     apiHandlers: { "/mcp": handler },
     authorizeEndpoint: "/authorize",
     clientRegistrationEndpoint: "/register",
@@ -60,52 +60,12 @@ describe("canonical protected resource metadata", () => {
     });
   });
 
-  it("uses the canonical production resource on the legacy hostname", async () => {
-    const { provider, env } = makeProvider();
-    const response = await provider.fetch(
-      new Request("https://hosted-mcp-prod.vantage.sh/.well-known/oauth-protected-resource/mcp"),
-      env
-    );
-    expect(await response.json()).toMatchObject({
-      resource: "https://mcp.vantage.sh/mcp",
-      authorization_servers: ["https://mcp.vantage.sh"],
-    });
-    const challenge = await provider.fetch(new Request("https://hosted-mcp-prod.vantage.sh/mcp"), env);
-    expect(challenge.status).toBe(401);
-    expect(challenge.headers.get("www-authenticate")).toContain(
-      'resource_metadata="https://hosted-mcp-prod.vantage.sh/.well-known/oauth-protected-resource/mcp"'
-    );
-  });
-
-  it("leaves legacy behavior in place unless explicitly enabled", async () => {
-    expect(resourceMetadataOptions({ SELF_CALLBACK_URL: "https://mcp.vantage.sh/callback" })).toEqual({});
-    expect(
-      resourceMetadataOptions({
-        SELF_CALLBACK_URL: "https://mcp.vantage.sh/callback",
-        MCP_OAUTH_METADATA_ENABLED: "false",
-      })
-    ).toEqual({});
-    vi.stubGlobal("Cloudflare", { compatibilityFlags: { global_fetch_strictly_public: true } });
+  it("keeps CIMD disabled for local HTTP without disabling canonical metadata", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    const { helpers } = makeProvider(undefined, "false");
+    const { helpers } = makeProvider("http://localhost:8787/callback");
     expect(await helpers.lookupClient("https://client.example/metadata.json")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
-
-    const client = await helpers.createClient({
-      redirectUris: ["http://localhost/callback"],
-      tokenEndpointAuthMethod: "none",
-    });
-    const url = new URL("https://mcp.vantage.sh/authorize");
-    url.search = new URLSearchParams({
-      client_id: client.clientId,
-      redirect_uri: "http://localhost/callback",
-      response_type: "code",
-      code_challenge: "v".repeat(43),
-      code_challenge_method: "S256",
-      resource: "https://mcp.vantage.sh/sse",
-    }).toString();
-    expect((await helpers.parseAuthRequest(new Request(url))).resource).toBe("https://mcp.vantage.sh/sse");
   });
 
   it("retains DCR and requires the exact canonical resource", async () => {
@@ -170,7 +130,8 @@ describe("CIMD provider integration", () => {
       redirectUris: ["http://localhost/callback"],
     });
     expect(fetch).toHaveBeenCalledWith(clientId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(values.size).toBe(0);
+    // The provider caches validated documents separately from registrations.
+    expect([...values.keys()].some((key) => key.startsWith("client:"))).toBe(false);
   });
 
   it.each([
@@ -221,73 +182,82 @@ it("shows the CIMD identity domain with escaped client text", async () => {
 });
 
 describe("canonical audience migration", () => {
-  it.each([undefined, "https://mcp.vantage.sh/sse"])("handles an existing grant for %s", async (resource) => {
-    const legacy = makeProvider(undefined, "false");
-    const canonical = makeProvider();
-    const client = await legacy.helpers.createClient({
-      redirectUris: ["http://localhost/callback"],
-      tokenEndpointAuthMethod: "none",
-    });
-    const verifier = "v".repeat(43);
-    const request = {
-      clientId: client.clientId,
-      redirectUri: "http://localhost/callback",
-      responseType: "code",
-      scope: [],
-      state: "state",
-      codeChallenge: await oauth.calculatePKCECodeChallenge(verifier),
-      codeChallengeMethod: "S256",
-      ...(resource ? { resource } : {}),
-    };
-    const { redirectTo } = await legacy.helpers.completeAuthorization({
-      request,
-      userId: "user",
-      scope: [],
-      metadata: {},
-      props: { user: "user" },
-    });
-    const tokenRequest = (params: Record<string, string>) =>
-      new Request("https://mcp.vantage.sh/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ client_id: client.clientId, ...params }),
+  it.each([undefined, "https://mcp.vantage.sh/sse", "https://mcp.vantage.sh/mcp"])(
+    "handles an existing grant for %s",
+    async (resource) => {
+      const canonical = makeProvider();
+      const client = await canonical.helpers.createClient({
+        redirectUris: ["http://localhost/callback"],
+        tokenEndpointAuthMethod: "none",
       });
-    const issued = await legacy.provider.fetch(
-      tokenRequest({
-        grant_type: "authorization_code",
-        code: new URL(redirectTo).searchParams.get("code")!,
-        code_verifier: verifier,
-        redirect_uri: request.redirectUri,
-      }),
-      legacy.env
-    );
-    expect(issued.status, await issued.clone().text()).toBe(200);
-    const token = (await issued.json()) as { access_token: string; refresh_token: string };
-    const call = (accessToken: string, origin = "https://mcp.vantage.sh") =>
-      new Request(`${origin}/mcp`, { headers: { Authorization: `Bearer ${accessToken}` } });
-    expect((await canonical.provider.fetch(call(token.access_token), legacy.env, {} as ExecutionContext)).status).toBe(
-      401
-    );
-    const refreshed = await canonical.provider.fetch(
-      tokenRequest({ grant_type: "refresh_token", refresh_token: token.refresh_token }),
-      legacy.env
-    );
-    if (resource) {
-      expect(refreshed.status).toBe(400);
-      expect(await refreshed.json()).toMatchObject({ error: "invalid_target" });
-    } else {
-      expect(refreshed.status).toBe(200);
-      const { access_token: accessToken } = (await refreshed.json()) as { access_token: string };
-      expect((await canonical.provider.fetch(call(accessToken), legacy.env, {} as ExecutionContext)).status).toBe(200);
-      expect(
-        (
-          await canonical.provider.fetch(
-            call(accessToken, "https://hosted-mcp-prod.vantage.sh"),
-            legacy.env,
-            {} as ExecutionContext
-          )
-        ).status
-      ).toBe(401);
+      const verifier = "v".repeat(43);
+      const request = {
+        clientId: client.clientId,
+        redirectUri: "http://localhost/callback",
+        responseType: "code",
+        scope: [],
+        state: "state",
+        codeChallenge: await oauth.calculatePKCECodeChallenge(verifier),
+        codeChallengeMethod: "S256",
+      };
+      const { redirectTo } = await canonical.helpers.completeAuthorization({
+        request,
+        userId: "user",
+        scope: [],
+        metadata: {},
+        props: { user: "user" },
+      });
+      const tokenRequest = (params: Record<string, string>) =>
+        new Request("https://mcp.vantage.sh/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: client.clientId, ...params }),
+        });
+      const issued = await canonical.provider.fetch(
+        tokenRequest({
+          grant_type: "authorization_code",
+          code: new URL(redirectTo).searchParams.get("code")!,
+          code_verifier: verifier,
+          redirect_uri: request.redirectUri,
+        }),
+        canonical.env
+      );
+      expect(issued.status, await issued.clone().text()).toBe(200);
+      const token = (await issued.json()) as { access_token: string; refresh_token: string };
+      const call = (accessToken: string, origin = "https://mcp.vantage.sh") =>
+        new Request(`${origin}/mcp`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      // Model the stored audiences of grants and access tokens issued before 1.x.
+      for (const [key, value] of canonical.values) {
+        if (key.startsWith("grant:")) canonical.values.set(key, JSON.stringify({ ...JSON.parse(value), resource }));
+        if (key.startsWith("token:"))
+          canonical.values.set(key, JSON.stringify({ ...JSON.parse(value), audience: resource }));
+      }
+      const retired = resource === "https://mcp.vantage.sh/sse";
+      const current = await canonical.provider.fetch(call(token.access_token), canonical.env, {} as ExecutionContext);
+      expect(current.status).toBe(retired ? 401 : 200);
+      const refreshed = await canonical.provider.fetch(
+        tokenRequest({ grant_type: "refresh_token", refresh_token: token.refresh_token }),
+        canonical.env
+      );
+      if (retired) {
+        expect(refreshed.status).toBe(400);
+        expect(await refreshed.json()).toMatchObject({ error: "invalid_grant" });
+      } else {
+        expect(refreshed.status).toBe(200);
+        const { access_token: accessToken } = (await refreshed.json()) as { access_token: string };
+        expect((await canonical.provider.fetch(call(accessToken), canonical.env, {} as ExecutionContext)).status).toBe(
+          200
+        );
+        expect(
+          (
+            await canonical.provider.fetch(
+              call(accessToken, "https://hosted-mcp-prod.vantage.sh"),
+              canonical.env,
+              {} as ExecutionContext
+            )
+          ).status
+        ).toBe(401);
+      }
     }
-  });
+  );
 });
