@@ -102,6 +102,34 @@ describe("createFixtureApi", () => {
     expect(lookup).toEqual({ ok: true, data: other });
   });
 
+  it("records a request as unmatched when the account throws", async () => {
+    const requests: ApiRequestRecord[] = [];
+    const account = {
+      respond: () => {
+        throw new Error("Unsupported grouping: tag:env");
+      },
+    };
+    const callVantageApi = createFixtureApi([], requests, queryCosts({}), account);
+
+    const response = await callVantageApi("/v2/costs", { groupings: "tag:env" }, "GET");
+
+    expect(JSON.stringify(response)).toContain("Unsupported grouping: tag:env");
+    expect(requests).toEqual([
+      { endpoint: "/v2/costs", method: "GET", params: { groupings: "tag:env" }, matched: false },
+    ]);
+  });
+
+  it("returns a copy, so a later write does not change an earlier response", async () => {
+    const folder = { token: "fldr_abc123", title: "Old" };
+    const account = { respond: () => ({ ok: true as const, data: folder }) };
+    const callVantageApi = createFixtureApi([], [], { toolName: "get-folder", input: {} }, account);
+
+    const response = await callVantageApi("/v2/folders/fldr_abc123", {}, "GET");
+    folder.title = "New";
+
+    expect(response).toMatchObject({ data: { title: "Old" } });
+  });
+
   it("returns an API error and records unmatched requests", async () => {
     const requests: ApiRequestRecord[] = [];
     const callVantageApi = createFixtureApi([], requests, { toolName: "get-myself", input: {} });

@@ -134,4 +134,16 @@ describe("runToolSelection", () => {
     expect(model.doGenerateCalls).toHaveLength(2);
     expect(result.toolCalls).toHaveLength(2);
   });
+
+  it("rejects limits that would never stop the run, before calling the model", async () => {
+    for (const limit of [0, -1, 2.5, Number.NaN]) {
+      const model = mockModel([textStep("Done.")]);
+      const run = (limits: { maxSteps?: number; maxTargetCalls?: number }) =>
+        runToolSelection({ prompt: "AWS costs", model, toolNames: ["query-costs"], fixtures: [emptyCosts], ...limits });
+
+      await expect(run({ maxSteps: limit })).rejects.toThrow("maxSteps must be a positive whole number");
+      await expect(run({ maxTargetCalls: limit })).rejects.toThrow("maxTargetCalls must be a positive whole number");
+      expect(model.doGenerateCalls).toHaveLength(0);
+    }
+  });
 });

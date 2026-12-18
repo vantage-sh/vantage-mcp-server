@@ -1,6 +1,6 @@
 import { generateText, type LanguageModel, type StopCondition, stepCountIs, type ToolSet } from "ai";
-import type { ApiFixture, JsonValue } from "./apiFixtures";
-import type { ToolCallRecord } from "./assertToolCalls";
+import type { ApiFixture } from "./apiFixtures";
+import type { ToolCallRecord, ToolSelectionOutput } from "./assertToolCalls";
 import { buildAiSdkTools, type FixtureExecution } from "./buildAiSdkTools";
 import type { MockAccount } from "./mockAccount";
 import type { ProviderCallOptions } from "./models";
@@ -8,15 +8,15 @@ import { type EvalSkill, LOAD_SKILL_TOOL, loadSkillTool } from "./skills";
 
 export const DEFAULT_FIXTURE_MAX_STEPS = 6;
 
-export type RunToolSelectionResult = {
-  toolCalls: ToolCallRecord[];
-  text: string;
-  /** What the mock account holds after the run. */
-  state?: JsonValue;
-};
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : JSON.stringify(error);
+}
+
+/** The SDK compares step counts for equality, so 0 or 2.5 would never stop a run. */
+function requireWholeLimit(name: string, limit: number | undefined): void {
+  if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) {
+    throw new Error(`${name} must be a positive whole number. Received: ${limit}.`);
+  }
 }
 
 /** Stops after the step in which the model reaches `count` calls to `target`. */
@@ -43,7 +43,9 @@ export async function runToolSelection(opts: {
   account?: MockAccount;
   /** Offers this skill to the model through a stand-in for the host's skill loader. */
   skill?: EvalSkill;
-}): Promise<RunToolSelectionResult> {
+}): Promise<ToolSelectionOutput> {
+  requireWholeLimit("maxSteps", opts.maxSteps);
+  requireWholeLimit("maxTargetCalls", opts.maxTargetCalls);
   const fixtureExecution: FixtureExecution | undefined =
     opts.fixtures || opts.account
       ? { fixtures: opts.fixtures ?? [], account: opts.account, executions: new Map() }
@@ -68,9 +70,13 @@ export async function runToolSelection(opts: {
   });
 
   const toolCalls = result.steps
-    .flatMap((step) => step.toolCalls)
-    .map((call): ToolCallRecord => {
-      const record: ToolCallRecord = { toolName: call.toolName, input: call.input };
+    .flatMap((step, turn) => step.toolCalls.map((call) => ({ call, turn })))
+    .map(({ call, turn }): ToolCallRecord => {
+      const record: ToolCallRecord = {
+        toolName: call.toolName,
+        input: call.input,
+        ...(fixtureExecution ? { turn } : {}),
+      };
       const log = fixtureExecution?.executions.get(call.toolCallId);
       if (log) {
         record.requests = log.requests;
@@ -85,5 +91,10 @@ export async function runToolSelection(opts: {
     });
 
   const state = opts.account?.state?.();
-  return { toolCalls, text: result.text, ...(state === undefined ? {} : { state }) };
+  return {
+    toolCalls,
+    text: result.text,
+    ...(opts.account ? { finishReason: result.finishReason } : {}),
+    ...(state === undefined ? {} : { state }),
+  };
 }

@@ -16,12 +16,14 @@ export function readSkill(name: string): EvalSkill {
 }
 
 export function parseSkill(name: string, markdown: string): EvalSkill {
-  const description = markdown.match(/^description: (.+)$/m)?.[1];
-  const tools = markdown.match(/^tools: \[(.+)\]$/m)?.[1].split(",");
+  const frontmatter = markdown.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+  const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, "$2");
+  const description = frontmatter.match(/^description: (.+)$/m)?.[1];
+  const tools = frontmatter.match(/^tools: \[(.+)\]$/m)?.[1].split(",");
   if (!description || !tools) {
-    throw new Error(`src/skills/${name}/SKILL.md needs one-line description and tools frontmatter.`);
+    throw new Error(`src/skills/${name}/SKILL.md needs one-line \`description:\` and \`tools: [a, b]\` frontmatter.`);
   }
-  return { name, description, tools: tools.map((toolName) => toolName.trim()), markdown };
+  return { name, description: unquote(description), tools: tools.map(unquote), markdown };
 }
 
 export function loadSkillTool(skill: EvalSkill) {

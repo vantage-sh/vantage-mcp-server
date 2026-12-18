@@ -7,11 +7,15 @@ export type ToolCallRecord = {
   requests?: ApiRequestRecord[];
   /** Why the call failed: invalid input, an API error, or a handler exception. */
   error?: string;
+  /** Index of the model turn that made the call. Calls in one turn cannot use each other's results. */
+  turn?: number;
 };
 
 export type ToolSelectionOutput = {
   toolCalls: ToolCallRecord[];
   text: string;
+  /** Why the model stopped. Only present for workflow runs, where "stop" means it finished. */
+  finishReason?: string;
   /** What the mock account holds after a workflow run. */
   state?: JsonValue;
 };
@@ -32,6 +36,7 @@ export function parseToolSelectionOutput(output: unknown): ToolSelectionOutput {
   return {
     toolCalls: Array.isArray(record.toolCalls) ? record.toolCalls : [],
     text: typeof record.text === "string" ? record.text : "",
+    ...(record.finishReason === undefined ? {} : { finishReason: record.finishReason }),
     ...(record.state === undefined ? {} : { state: record.state }),
   };
 }

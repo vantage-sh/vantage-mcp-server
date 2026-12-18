@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import assertWorkflow, { scoreWorkflow, type WorkflowExpectation } from "../../evals/_lib/assertWorkflow";
+import assertWorkflow, {
+  scoreWorkflow as scoreRun,
+  type WorkflowExpectation,
+  type WorkflowRun,
+} from "../../evals/_lib/assertWorkflow";
 
 const skill = "anomaly-investigation";
 const load = { toolName: "load-skill", input: { name: skill } };
@@ -9,6 +13,10 @@ const call = (toolName: string, params = {}, rest = {}) => ({
   requests: [{ endpoint: "/v2/x", method: "GET", params, matched: true }],
   ...rest,
 });
+
+/** Scores a run that finished on its own, unless the run says otherwise. */
+const scoreWorkflow = (run: WorkflowRun, expected: WorkflowExpectation) =>
+  scoreRun({ finishReason: "stop", ...run }, expected);
 
 describe("scoreWorkflow answers and skills", () => {
   const expected: WorkflowExpectation = {
@@ -31,6 +39,21 @@ describe("scoreWorkflow answers and skills", () => {
     const other = { ...load, input: { name: "other" } };
     expect(scoreWorkflow({ calls: [other, get], text, skill }, expected).pass).toBe(false);
     expect(scoreWorkflow({ calls: [get], text, skill }, { ...expected, skillOptional: true }).pass).toBe(true);
+  });
+
+  it("fails when the skill is loaded in the same turn as the first Vantage call", () => {
+    const sameTurn = [
+      { ...load, turn: 0 },
+      { ...get, turn: 0 },
+    ];
+    expect(scoreWorkflow({ calls: sameTurn, text, skill }, expected).reason).toContain("loads the skill before");
+    const nextTurn = [sameTurn[0], { ...get, turn: 1 }];
+    expect(scoreWorkflow({ calls: nextTurn, text, skill }, expected).pass).toBe(true);
+  });
+
+  it("fails a run that was cut off, even if its last words match", () => {
+    const cutOff = scoreWorkflow({ calls: [get], text, finishReason: "tool-calls" }, expected);
+    expect(cutOff).toMatchObject({ pass: false, reason: expect.stringContaining("finishes with an answer") });
   });
 
   it("holds runs without the skill to the facts only", () => {
@@ -74,6 +97,13 @@ describe("scoreWorkflow steps", () => {
     expect(score([create, call("update-dashboard")]).reason).toContain("step 1");
   });
 
+  it("does not count a step made in the same turn as the one it depends on", () => {
+    const inTurns = (...turns: number[]) =>
+      [call("query-costs"), create, call("update-dashboard")].map((made, index) => ({ ...made, turn: turns[index] }));
+    expect(score(inTurns(0, 0, 1)).reason).toContain("step 2");
+    expect(score(inTurns(0, 1, 2)).pass).toBe(true);
+  });
+
   it("does not count a failed call, but accepts a retry", () => {
     const failed = { ...create, error: "bad filter" };
     expect(score([call("query-costs"), failed, call("update-dashboard")]).pass).toBe(false);
@@ -88,7 +118,7 @@ describe("scoreWorkflow state", () => {
       { label: "keeps the chart", path: "dashboards.d1.widgets", includes: "a chart" },
     ],
   };
-  const output = (state?: unknown) => ({ toolCalls: [], text: "Done.", state });
+  const output = (state?: unknown) => ({ toolCalls: [], text: "Done.", finishReason: "stop", state });
 
   it("reads the account left behind by the run", () => {
     const state = { created: ["x"], dashboards: { d1: { widgets: ["a chart", "b kpi"] } } };

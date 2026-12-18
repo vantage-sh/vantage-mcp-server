@@ -33,9 +33,9 @@ export default function generateTests() {
 Write exactly one of each:
 
 - **Direct** names the registered tool identifier: "Use `get-myself` to inspect the current Vantage credentials." A title or concept is not direct enough. It tests whether the model can call the tool at all.
-- **Inferred** gives the goal without the tool name: "I want to make sure we don't blow past $50k this quarter" → `create-budget`. It tests whether the description covers what users say.
+- **Inferred** gives the goal without the tool name: "What is my default workspace?" → `get-myself`. It tests whether the description covers what users say.
 
-Include every required value in the prompt, because arguments are compared exactly. If more than one set of arguments would be right, use an [arguments eval](arguments.md). If a lookup has to come first, use an arguments or [workflow](workflow.md) eval.
+Include every required value in the prompt, because arguments are compared exactly. They are compared after zod parsing, so `expected` must include defaults, such as `page: 1`. If more than one set of arguments would be right, use an [arguments eval](arguments.md). If a lookup has to come first, use an arguments or [workflow](workflow.md) eval.
 
 ## Distractors
 

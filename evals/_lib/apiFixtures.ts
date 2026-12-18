@@ -62,7 +62,8 @@ function toJson(value: unknown): JsonValue {
 /**
  * Serves the first fixture matching tool, endpoint, method, params, and `when` checks, and records
  * every request. Requests that no fixture matches go to `account`, if there is one. A request
- * nothing answers returns an API error, so the handler fails the way a rejected request would.
+ * nothing answers, or that makes the account throw, is recorded as unmatched and returns an API
+ * error, so the handler fails the way a rejected request would.
  */
 export function createFixtureApi(
   fixtures: readonly ApiFixture[],
@@ -81,16 +82,23 @@ export function createFixtureApi(
         (candidate.params === undefined || isSubset(candidate.params, sent)) &&
         (candidate.when === undefined || failedChecks(candidate.when, { input: call.input, params: sent }).length === 0)
     );
-    const result = fixture?.result ?? account?.respond({ endpoint, method, params: sent });
+    const respond = () => fixture?.result ?? account?.respond({ endpoint, method, params: structuredClone(sent) });
+    let result: ReturnType<typeof respond>;
+    let thrown = "";
+    try {
+      // Copied, so a later write to the account cannot change what the model has already read.
+      result = structuredClone(respond());
+    } catch (error) {
+      thrown = `: ${error instanceof Error ? error.message : String(error)}`;
+    }
     requests.push({ endpoint, method, params: sent, matched: result !== undefined });
 
-    if (!result) {
-      return {
+    return (
+      result ?? {
         ok: false,
-        errors: [{ message: `No eval fixture matches ${method} ${endpoint} ${JSON.stringify(sent)}` }],
-      };
-    }
-    return result;
+        errors: [{ message: `No eval fixture matches ${method} ${endpoint} ${JSON.stringify(sent)}${thrown}` }],
+      }
+    );
   };
   return callVantageApi as ToolCallContext["callVantageApi"];
 }

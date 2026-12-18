@@ -4,7 +4,7 @@ export type ValueCheck =
   | { equals: JsonValue }
   | { matches: string; flags?: string }
   | { notMatches: string; flags?: string }
-  /** Arrays contain the value; strings are treated as comma-separated lists. */
+  /** Arrays contain the value; strings are treated as comma-separated lists. Use a regex for VQL. */
   | { includes: string }
   | { excludes: string };
 
@@ -49,6 +49,12 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
+/** A check that fails when the value is missing. */
+export function isPositiveCheck(check: ValueCheck): boolean {
+  return "equals" in check || "matches" in check || "includes" in check;
+}
+
+/** `notMatches` and `excludes` pass when the value is missing, but fail on a type they cannot read. */
 export function passesCheck(check: ValueCheck, value: unknown): boolean {
   if ("equals" in check) {
     return stableJson(check.equals) === stableJson(value);
@@ -57,12 +63,13 @@ export function passesCheck(check: ValueCheck, value: unknown): boolean {
     return typeof value === "string" && new RegExp(check.matches, check.flags).test(value);
   }
   if ("notMatches" in check) {
-    return !(typeof value === "string" && new RegExp(check.notMatches, check.flags).test(value));
+    return value === undefined || (typeof value === "string" && !new RegExp(check.notMatches, check.flags).test(value));
   }
   if ("includes" in check) {
     return listValues(value).includes(check.includes);
   }
-  return !listValues(value).includes(check.excludes);
+  const readable = value === undefined || typeof value === "string" || Array.isArray(value);
+  return readable && !listValues(value).includes(check.excludes);
 }
 
 export function failedChecks(checks: readonly CallCheck[], call: CheckedCall): CallCheck[] {

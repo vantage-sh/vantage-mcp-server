@@ -31,14 +31,23 @@ export type WorkflowExpectation = {
   state?: StateCheck[];
   /** What the model must tell the user. The best check for a workflow that only reads. */
   answer?: AnswerCheck[];
-  /** Successful calls that must happen in this order. Other calls may come before, between or after. */
+  /**
+   * Successful calls that must happen in this order, each in a later turn than the one before so it
+   * can use that result. Other calls may come before, between or after.
+   */
   steps?: WorkflowStep[];
   forbiddenTools?: string[];
   /** Set when the skill may help with this prompt but the model can skip it. */
   skillOptional?: boolean;
 };
 
-export type WorkflowRun = { calls: ToolCallRecord[]; text: string; state?: JsonValue; skill?: string };
+export type WorkflowRun = {
+  calls: ToolCallRecord[];
+  text: string;
+  finishReason?: string;
+  state?: JsonValue;
+  skill?: string;
+};
 
 function valueAt(state: JsonValue | undefined, path: string): unknown {
   return path
@@ -46,31 +55,47 @@ function valueAt(state: JsonValue | undefined, path: string): unknown {
     .reduce<unknown>((value, key) => (value as Record<string, unknown> | null | undefined)?.[key], state);
 }
 
+/** Records without a turn are treated as one call per turn. */
+function turnOf(call: ToolCallRecord, index: number): number {
+  return call.turn ?? index;
+}
+
 function succeeded(call: ToolCallRecord): boolean {
   return call.error === undefined && (call.requests ?? []).every((request) => request.matched);
 }
 
-/** Counts how many steps, from the first, the calls complete in order. */
+/** Counts how many steps, from the first, the calls complete in order and in separate turns. */
 function completedSteps(calls: readonly ToolCallRecord[], steps: readonly WorkflowStep[]): number {
   let done = 0;
-  for (const call of calls) {
+  let lastTurn = -1;
+  for (const [index, call] of calls.entries()) {
     const step = steps[done];
     if (!step) break;
+    const turn = turnOf(call, index);
+    if (turn <= lastTurn) continue;
     const checks = failedChecks(step.checks ?? [], { input: call.input, params: call.requests?.[0]?.params });
-    if (step.tools.includes(call.toolName) && succeeded(call) && checks.length === 0) done += 1;
+    if (step.tools.includes(call.toolName) && succeeded(call) && checks.length === 0) {
+      done += 1;
+      lastTurn = turn;
+    }
   }
   return done;
 }
 
 /** Scores what the run achieved. The route is left open except for `steps` and `forbiddenTools`. */
 export function scoreWorkflow(
-  { calls, text, state, skill }: WorkflowRun,
+  { calls, text, finishReason, state, skill }: WorkflowRun,
   expected: WorkflowExpectation
 ): ToolCallScore {
-  const loadedAt = calls.findIndex(
-    (call) => call.toolName === LOAD_SKILL_TOOL && (call.input as { name?: unknown } | undefined)?.name === skill
+  const turnsWhere = (matches: (call: ToolCallRecord) => boolean) =>
+    calls.flatMap((call, index) => (matches(call) ? [turnOf(call, index)] : []));
+  const loadedAt = Math.min(
+    ...turnsWhere(
+      (call) => call.toolName === LOAD_SKILL_TOOL && (call.input as { name?: unknown } | undefined)?.name === skill
+    )
   );
-  const vantageAt = calls.findIndex((call) => call.toolName !== LOAD_SKILL_TOOL);
+  const vantageAt = Math.min(...turnsWhere((call) => call.toolName !== LOAD_SKILL_TOOL));
+  const answered = finishReason === "stop" && text.trim() !== "";
   const done = completedSteps(calls, expected.steps ?? []);
 
   const results = [
@@ -78,7 +103,8 @@ export function scoreWorkflow(
       ? [
           {
             label: "loads the skill before calling Vantage",
-            pass: loadedAt !== -1 && (vantageAt === -1 || loadedAt < vantageAt),
+            // Math.min of no turns is Infinity. A call in the same turn was made before the skill was read.
+            pass: Number.isFinite(loadedAt) && loadedAt < vantageAt,
           },
         ]
       : []),
@@ -97,6 +123,7 @@ export function scoreWorkflow(
     ...(expected.answer ?? [])
       .filter((check) => skill || !check.skillOnly)
       .map(({ label, matches }) => ({ label: `answer ${label}`, pass: new RegExp(matches, "i").test(text) })),
+    { label: "finishes with an answer", pass: answered },
     {
       label: "every API request is modeled by the mock account",
       pass: calls.every((call) => (call.requests ?? []).every((request) => request.matched)),
@@ -113,7 +140,7 @@ export function scoreWorkflow(
       failed.length === 0 ? "Passed." : `Failed: ${failed.map((result) => result.label).join("; ")}.`,
       `${calls.length} calls: ${path}.`,
       ...(errors.length > 0 ? [`Tool errors: ${errors.join("; ")}.`] : []),
-      ...(text ? [] : ["The run ended without an answer."]),
+      ...(answered ? [] : [`The run ended without an answer (finish reason: ${finishReason ?? "unknown"}).`]),
     ].join(" "),
   };
 }
@@ -123,6 +150,6 @@ export default function assertWorkflow(output: unknown, context: { vars?: Record
   if (!expected || (!expected.steps && !expected.state && !expected.answer)) {
     return { pass: false, score: 0, reason: "Test vars.expect must list steps, state or answer checks." };
   }
-  const { toolCalls, text, state } = parseToolSelectionOutput(output);
-  return scoreWorkflow({ calls: toolCalls, text, state, skill: context.vars?.skill as string | undefined }, expected);
+  const { toolCalls, ...run } = parseToolSelectionOutput(output);
+  return scoreWorkflow({ calls: toolCalls, ...run, skill: context.vars?.skill as string | undefined }, expected);
 }

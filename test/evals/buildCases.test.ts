@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApiFixture } from "../../evals/_lib/apiFixtures";
-import { buildScenarioCases, buildToolCases } from "../../evals/_lib/buildCases";
+import { buildScenarioCases, buildToolCases, type ScenarioPrompt } from "../../evals/_lib/buildCases";
+import type { CallCheck } from "../../evals/_lib/checks";
 
 describe("buildToolCases", () => {
   it("passes named distractors through to the provider vars", () => {
@@ -81,6 +82,28 @@ describe("buildScenarioCases", () => {
     expect(cases[0].metadata).toMatchObject({ resource: "costs", phrasing: "scenario", scenario: "category-grouping" });
     expect(cases[0].assert).toEqual([{ type: "javascript", value: "file://_lib/assertScenario.ts" }]);
     expect(cases[0].options).toEqual({ disableVarExpansion: true });
+  });
+
+  it("rejects scenarios that could pass without a correct call", () => {
+    const costs: ApiFixture = {
+      endpoint: "/v2/costs",
+      method: "GET",
+      result: { ok: true, data: { costs: [], total_cost: { amount: "0.00", currency: "USD" } } },
+    };
+    const build = (scenario: Pick<ScenarioPrompt, "checks"> & Partial<ScenarioPrompt>) =>
+      buildScenarioCases({
+        target: "query-costs",
+        resource: "costs",
+        incorrect: costs,
+        fixtures: [],
+        scenarios: [{ scenario: "s", input: "AWS costs.", correct: costs, ...scenario }],
+      });
+    const positive: CallCheck = { arg: "filter", matches: "aws" };
+
+    expect(() => build({ checks: [] })).toThrow("at least one equals, matches or includes check");
+    expect(() => build({ checks: [{ arg: "filter", notMatches: "gcp" }] })).toThrow("at least one equals");
+    expect(() => build({ checks: [positive], correct: { ...costs, when: [positive] } })).toThrow("leave `when` off");
+    expect(build({ checks: [positive] })).toHaveLength(1);
   });
 
   it("passes maxTargetCalls through, with a scenario override taking precedence", () => {

@@ -1,5 +1,6 @@
+import { MockLanguageModelV3 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import assertWorkflow from "../../evals/_lib/assertWorkflow";
+import assertWorkflow, { type WorkflowExpectation } from "../../evals/_lib/assertWorkflow";
 import { buildWorkflowCases, type WorkflowEvalDefinition } from "../../evals/_lib/buildWorkflowCases";
 import type { MockAccount } from "../../evals/_lib/mockAccount";
 import ToolSelectionProvider from "../../evals/_lib/provider";
@@ -84,8 +85,21 @@ describe("buildWorkflowCases", () => {
   });
 
   it("rejects a scenario that checks nothing about the outcome", () => {
-    const scenarios = [{ scenario: "empty", input: "Do it.", forbiddenTools: ["delete-folder"] }];
-    expect(() => buildWorkflowCases({ ...definition, scenarios })).toThrow("at least one steps, state or answer check");
+    const build = (expectation: WorkflowExpectation) =>
+      buildWorkflowCases({ ...definition, scenarios: [{ scenario: "empty", input: "Do it.", ...expectation }] });
+    expect(() => build({ forbiddenTools: ["get-myself"] })).toThrow("at least one steps, state or answer check");
+    // Without the skill, this scenario would have nothing left to check.
+    const skillOnly = [{ label: "links to the folder", matches: "/go/", skillOnly: true }];
+    expect(() => build({ answer: skillOnly })).toThrow("that is not skillOnly");
+    expect(build({ answer: [...skillOnly, { label: "names it", matches: "Finance" }] })).toHaveLength(1);
+  });
+
+  it("rejects checks on tools the model is not given", () => {
+    const [scenario] = definition.scenarios;
+    const build = (changes: WorkflowExpectation) =>
+      buildWorkflowCases({ ...definition, scenarios: [{ ...scenario, ...changes }] });
+    expect(() => build({ forbiddenTools: ["delete-foldr"] })).toThrow("not in `tools`: delete-foldr");
+    expect(() => build({ steps: [{ tools: ["create-folder", "update-folder"] }] })).toThrow("update-folder");
   });
 });
 
@@ -95,6 +109,8 @@ describe("parseSkill", () => {
       description: "Creates folders. Load it first.",
       tools: ["list-folders", "create-folder"],
     });
+    const quoted = SKILL_MD.replace("[list-folders, create-folder]", `["list-folders", 'create-folder']`);
+    expect(parseSkill("tidy-folders", quoted).tools).toEqual(["list-folders", "create-folder"]);
     expect(() => parseSkill("broken", "---\nname: broken\n---")).toThrow("src/skills/broken/SKILL.md");
   });
 });
@@ -115,6 +131,45 @@ describe("running a workflow", () => {
     expect(output.state).toEqual({ folders: [{ token: "fldr_new1", title: "Finance" }] });
     expect(JSON.stringify(model.doGenerateCalls[1].prompt)).toContain("Create the folder, then report its token.");
     expect(assertWorkflow(output, { vars: test.vars })).toMatchObject({ pass: true, score: 1 });
+  });
+
+  it("fails a run that hits maxSteps while still calling tools", async () => {
+    const [test] = buildWorkflowCases({
+      ...definition,
+      scenarios: [
+        { scenario: "cut-off", input: "Is it Finance?", answer: [{ label: "names it", matches: "Finance" }] },
+      ],
+    });
+    const model = new MockLanguageModelV3({
+      doGenerate: async () => ({
+        content: [
+          { type: "text", text: "Let me check whether Finance exists." },
+          {
+            type: "tool-call",
+            toolCallId: "call-1",
+            toolName: createFolder[0],
+            input: JSON.stringify(createFolder[1]),
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        },
+        warnings: [],
+      }),
+    });
+    const output = await runToolSelection({
+      prompt: "Is it Finance?",
+      model,
+      toolNames: definition.tools,
+      account: createFoldersAccount(),
+      maxSteps: 1,
+    });
+    expect(assertWorkflow(output, { vars: test.vars })).toMatchObject({
+      pass: false,
+      reason: expect.stringContaining("Failed: finishes with an answer."),
+    });
   });
 
   it("fails a request the account does not model", async () => {

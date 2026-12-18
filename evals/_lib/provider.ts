@@ -50,14 +50,6 @@ export default class ToolSelectionProvider implements ApiProvider {
     if (fixtures !== undefined && !Array.isArray(fixtures)) {
       return { error: "Test vars.fixtures must be an array of API fixtures." };
     }
-    const maxSteps = context?.vars?.maxSteps;
-    if (maxSteps !== undefined && (typeof maxSteps !== "number" || maxSteps < 1)) {
-      return { error: "Test vars.maxSteps must be a positive number." };
-    }
-    const maxTargetCalls = context?.vars?.maxTargetCalls;
-    if (maxTargetCalls !== undefined && (typeof maxTargetCalls !== "number" || maxTargetCalls < 1)) {
-      return { error: "Test vars.maxTargetCalls must be a positive number." };
-    }
 
     const handle = parseModelSpec(modelId);
     const toolNames = pickTools(target, distractors as string[] | undefined);
@@ -67,9 +59,9 @@ export default class ToolSelectionProvider implements ApiProvider {
       toolNames,
       providerOptions: providerOptionsFor(handle),
       fixtures: fixtures as ApiFixture[] | undefined,
-      maxSteps,
+      maxSteps: context?.vars?.maxSteps as number | undefined,
       target,
-      maxTargetCalls,
+      maxTargetCalls: context?.vars?.maxTargetCalls as number | undefined,
     });
 
     return {

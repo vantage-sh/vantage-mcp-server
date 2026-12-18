@@ -124,7 +124,7 @@ Useful flags:
 
 - `--resource <folder>` — run every case file in one folder, such as `workflows`.
 - `--dry-run` — print the selected case files without calling a model.
-- `--filter-failing evals/results/<model>/<resource>/<tool>.json` — re-run only the failing cells from a previous file. Still pass `--tool` and `--model`.
+- `--filter-failing evals/results/<model>/<resource>/<tool>.json` — re-run only the failing cells from a previous file. Still pass `--tool` and `--model`. This replays the prompt, checks and fixtures saved in that file, so after editing the case itself, run the whole file instead.
 
 The normal `eval` command requires `--tool` or `--resource` and rejects an implicit full-suite run. To deliberately
 refresh every case for a model—for example, when establishing a baseline for a newly approved model—run:

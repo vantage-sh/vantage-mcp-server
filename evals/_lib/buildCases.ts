@@ -2,7 +2,7 @@ import type { TestCase } from "promptfoo";
 import type { ApiFixture } from "./apiFixtures";
 import type { ScenarioExpectation } from "./assertScenario";
 import type { ToolCallRecord } from "./assertToolCalls";
-import type { CallCheck } from "./checks";
+import { type CallCheck, isPositiveCheck } from "./checks";
 
 const DEFAULT_MAX_TARGET_CALLS = 1;
 
@@ -96,6 +96,15 @@ export type ScenarioEvalDefinition = {
  */
 export function buildScenarioCases(definition: ScenarioEvalDefinition): TestCase[] {
   return definition.scenarios.map((scenario) => {
+    const name = `${definition.target} · ${scenario.scenario}`;
+    if (!scenario.checks.some(isPositiveCheck)) {
+      throw new Error(`${name} needs at least one equals, matches or includes check.`);
+    }
+    if (scenario.correct.when) {
+      throw new Error(
+        `${name}: leave \`when\` off the correct response. The scenario's checks decide when it is served.`
+      );
+    }
     const expect: ScenarioExpectation = { toolName: definition.target, checks: scenario.checks };
     // Only the target gets these. A lookup tool on the same endpoint falls through to the shared fixtures.
     const correct: ApiFixture = { ...scenario.correct, tool: definition.target, when: scenario.checks };
@@ -109,7 +118,7 @@ export function buildScenarioCases(definition: ScenarioEvalDefinition): TestCase
         fixtures: [correct, ...(scenario.fixtures ?? []), incorrect, ...definition.fixtures],
         expect,
         ...(definition.distractors ? { distractors: definition.distractors } : {}),
-        ...(definition.maxSteps ? { maxSteps: definition.maxSteps } : {}),
+        ...(definition.maxSteps !== undefined ? { maxSteps: definition.maxSteps } : {}),
         maxTargetCalls,
       },
       options: {

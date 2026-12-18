@@ -34,8 +34,16 @@ export function buildWorkflowCases(definition: WorkflowEvalDefinition): TestCase
     : [{ phrasing: "workflow" }];
 
   return definition.scenarios.flatMap(({ scenario, input, ...expect }) => {
-    if (!expect.steps?.length && !expect.state?.length && !expect.answer?.length) {
-      throw new Error(`${workflow} · ${scenario} needs at least one steps, state or answer check.`);
+    // A skillOnly check is dropped from the baseline, which would then pass without doing anything.
+    if (!expect.steps?.length && !expect.state?.length && !expect.answer?.some((check) => !check.skillOnly)) {
+      throw new Error(
+        `${workflow} · ${scenario} needs at least one steps, state or answer check that is not skillOnly.`
+      );
+    }
+    const checkedTools = [...(expect.steps ?? []).flatMap((step) => step.tools), ...(expect.forbiddenTools ?? [])];
+    const notLoaded = checkedTools.filter((name) => !toolNames.includes(name));
+    if (notLoaded.length > 0) {
+      throw new Error(`${workflow} · ${scenario} checks tools that are not in \`tools\`: ${notLoaded.join(", ")}.`);
     }
     return runs.map(({ phrasing, skill: offered }) => ({
       description: `${workflow} · ${phrasing} · ${scenario}`,
