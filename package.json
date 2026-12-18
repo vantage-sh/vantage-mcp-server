@@ -49,13 +49,13 @@
     "@types/node": "^24.0.3",
     "@vitest/coverage-v8": "4.1.12",
     "ai": "^6.0.191",
-    "esbuild": "^0.25.10",
+    "esbuild": "^0.28.2",
     "husky": "^9.1.7",
-    "promptfoo": "^0.125.1",
-    "tsx": "4.21.0",
+    "promptfoo": "^0.128.0",
+    "tsx": "4.23.16",
     "typescript": "^5.8.3",
     "vite": "7.3.8",
     "vitest": "4.1.12",
-    "wrangler": "^4.80.0"
+    "wrangler": "^4.176.0"
   }
 }
