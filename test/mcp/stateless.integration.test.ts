@@ -15,6 +15,7 @@ import { createAuthRouter } from "../../src/auth/request-router";
 import type { AppEnv } from "../../src/env";
 import { logger } from "../../src/logger";
 import { statelessMcpHandler, withStatelessMcp } from "../../src/mcp/stateless";
+import { AI_USAGE_TOOL_NAMES } from "../../src/tools/ai-usage/gating";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -123,13 +124,22 @@ it.each(["v1", "v2"])(
   "serves %s HTTP clients through real OAuth verification without Durable Objects or session IDs",
   async (version) => {
     const attribution = vi.spyOn(logger, "withTags");
-    const apiCalls: { url: string; auth: string | null; trace: string | null }[] = [];
+    const apiCalls: { path: string; auth: string | null; trace: string | null }[] = [];
+    const takeCorePaths = () => apiCalls.splice(0).map((call) => call.path);
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: unknown, init: RequestInit) => {
         const headers = new Headers(init.headers);
         const auth = headers.get("authorization");
-        apiCalls.push({ url: String(input), auth, trace: headers.get("traceparent") });
+        const path = new URL(String(input)).pathname;
+        apiCalls.push({ path, auth, trace: headers.get("traceparent") });
+        // Give only the non-owner AI Usage access to exercise the gates independently.
+        if (path === "/v2/ai_usage_reports") {
+          return auth === "Bearer member"
+            ? Response.json({ ai_usage_reports: [] })
+            : Response.json({ errors: [{ message: "Resource not found." }] }, { status: 404 });
+        }
+        if (path === "/v2/ai_usage/filters") return Response.json({ has_telemetry: true });
         return Response.json({ is_account_owner: auth === "Bearer owner", workspaces: [], name: auth });
       })
     );
@@ -176,6 +186,11 @@ it.each(["v1", "v2"])(
       const memberTools = await member.listTools();
       expect(ownerTools.tools.some((tool) => tool.name === "list-access-policies")).toBe(true);
       expect(memberTools.tools.some((tool) => tool.name === "list-access-policies")).toBe(false);
+      for (const name of AI_USAGE_TOOL_NAMES) {
+        expect(ownerTools.tools.some((tool) => tool.name === name)).toBe(false);
+        expect(memberTools.tools.some((tool) => tool.name === name)).toBe(true);
+      }
+      expect(takeCorePaths().sort()).toEqual(["/v2/ai_usage_reports", "/v2/ai_usage_reports", "/v2/me", "/v2/me"]);
       const results = await Promise.all([
         owner.callTool({
           name: "get-myself",
@@ -206,16 +221,18 @@ it.each(["v1", "v2"])(
       expect(await member.readResource({ uri: resources.resources[0].uri })).toMatchObject({
         contents: [{ mimeType: "text/markdown" }],
       });
-      // Only tools/list needed the owner lookup; the other call is get-myself itself.
-      expect(apiCalls.filter((call) => call.auth === "Bearer member")).toHaveLength(2);
+      // The two get-myself calls and resource reads need no extra checks.
+      expect(takeCorePaths()).toEqual(["/v2/me", "/v2/me"]);
       // An Access Policy call runs the owner lookup and is refused for members.
       await expect(member.callTool({ name: "list-access-policies", arguments: {} })).rejects.toMatchObject({
         code: -32602,
       });
-      expect(apiCalls.filter((call) => call.auth === "Bearer member")).toHaveLength(3);
-      expect(apiCalls.some((call) => call.auth === "Bearer member" && call.url.includes("access_policies"))).toBe(
-        false
-      );
+      expect(takeCorePaths()).toEqual(["/v2/me"]);
+      const filters = { name: "list-ai-usage-filters", arguments: {} };
+      await expect(owner.callTool(filters)).rejects.toMatchObject({ code: -32602 });
+      expect(takeCorePaths()).toEqual(["/v2/ai_usage_reports"]);
+      await expect(member.callTool(filters)).resolves.toMatchObject({ isError: false });
+      expect(takeCorePaths()).toEqual(["/v2/ai_usage_reports", "/v2/ai_usage/filters"]);
       if (version === "v2") {
         expect(
           requests.some(
