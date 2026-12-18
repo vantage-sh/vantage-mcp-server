@@ -268,7 +268,7 @@ Evals are opt-in. When adding or changing a tool, ask the user:
 
 If the user declines evals, do not add or modify eval case files, result JSON, or the generated site. If they want evals but do not have the required API key configured, the case file may still be authored, but do not run it; explain the missing setup at handoff. Never infer permission to include or run evals from an existing case file or the presence of credentials.
 
-After the user opts in, see **`.agents/skills/writing-evals/SKILL.md`** for the full guide: file template, prompt matrix, distractors, failure diagnosis, and the `evals/results/<model>/` JSON workflow.
+After the user opts in, see **`.agents/skills/writing-evals/SKILL.md`** to choose a kind of eval and write it. A new tool usually needs a selection eval; add an arguments eval if the tool is easy to call wrongly, such as one that takes VQL.
 
 ## Checklist before opening a PR
 

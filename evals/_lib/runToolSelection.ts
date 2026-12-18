@@ -1,14 +1,18 @@
 import { generateText, type LanguageModel, type StopCondition, stepCountIs, type ToolSet } from "ai";
-import type { ApiFixture } from "./apiFixtures";
+import type { ApiFixture, JsonValue } from "./apiFixtures";
 import type { ToolCallRecord } from "./assertToolCalls";
 import { buildAiSdkTools, type FixtureExecution } from "./buildAiSdkTools";
+import type { MockAccount } from "./mockAccount";
 import type { ProviderCallOptions } from "./models";
+import { type EvalSkill, LOAD_SKILL_TOOL, loadSkillTool } from "./skills";
 
 export const DEFAULT_FIXTURE_MAX_STEPS = 6;
 
 export type RunToolSelectionResult = {
   toolCalls: ToolCallRecord[];
   text: string;
+  /** What the mock account holds after the run. */
+  state?: JsonValue;
 };
 
 function errorMessage(error: unknown): string {
@@ -35,11 +39,19 @@ export async function runToolSelection(opts: {
   maxSteps?: number;
   target?: string;
   maxTargetCalls?: number;
+  /** Answers API requests from synthetic data, like `fixtures`, and runs the tool handlers. */
+  account?: MockAccount;
+  /** Offers this skill to the model through a stand-in for the host's skill loader. */
+  skill?: EvalSkill;
 }): Promise<RunToolSelectionResult> {
-  const fixtureExecution: FixtureExecution | undefined = opts.fixtures
-    ? { fixtures: opts.fixtures, executions: new Map() }
-    : undefined;
-  const tools = buildAiSdkTools(opts.toolNames, fixtureExecution);
+  const fixtureExecution: FixtureExecution | undefined =
+    opts.fixtures || opts.account
+      ? { fixtures: opts.fixtures ?? [], account: opts.account, executions: new Map() }
+      : undefined;
+  const tools: ToolSet = {
+    ...(opts.skill ? { [LOAD_SKILL_TOOL]: loadSkillTool(opts.skill) } : {}),
+    ...buildAiSdkTools(opts.toolNames, fixtureExecution),
+  };
   const stopWhen = fixtureExecution
     ? [
         stepCountIs(opts.maxSteps ?? DEFAULT_FIXTURE_MAX_STEPS),
@@ -72,5 +84,6 @@ export async function runToolSelection(opts: {
       return record;
     });
 
-  return { toolCalls, text: result.text };
+  const state = opts.account?.state?.();
+  return { toolCalls, text: result.text, ...(state === undefined ? {} : { state }) };
 }

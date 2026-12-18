@@ -4,6 +4,7 @@ import "../../src/tools";
 import MCPUserError from "../../src/tools/structure/MCPUserError";
 import { getRegisteredTool, getRegisteredToolExecutor } from "../../src/tools/structure/registerTool";
 import { type ApiFixture, type ApiRequestRecord, createFixtureApi } from "./apiFixtures";
+import type { MockAccount } from "./mockAccount";
 
 export type ToolExecutionLog = {
   requests: ApiRequestRecord[];
@@ -12,6 +13,8 @@ export type ToolExecutionLog = {
 
 export type FixtureExecution = {
   fixtures: readonly ApiFixture[];
+  /** Answers requests that no fixture matches. */
+  account?: MockAccount;
   /** Filled per AI SDK tool call id as handlers run. */
   executions: Map<string, ToolExecutionLog>;
 };
@@ -29,7 +32,12 @@ function fixtureExecute(name: string, fixtureExecution: FixtureExecution) {
   return async (input: Record<string, unknown>, options: { toolCallId: string }): Promise<unknown> => {
     const log: ToolExecutionLog = { requests: [] };
     fixtureExecution.executions.set(options.toolCallId, log);
-    const callVantageApi = createFixtureApi(fixtureExecution.fixtures, log.requests, { toolName: name, input });
+    const callVantageApi = createFixtureApi(
+      fixtureExecution.fixtures,
+      log.requests,
+      { toolName: name, input },
+      fixtureExecution.account
+    );
     try {
       return await executor(input, { callVantageApi });
     } catch (error) {

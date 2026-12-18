@@ -1,6 +1,6 @@
 import type { JsonValue } from "./apiFixtures";
 
-type ValueCheck =
+export type ValueCheck =
   | { equals: JsonValue }
   | { matches: string; flags?: string }
   | { notMatches: string; flags?: string }
@@ -49,7 +49,7 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
-function passesCheck(check: CallCheck, value: unknown): boolean {
+export function passesCheck(check: ValueCheck, value: unknown): boolean {
   if ("equals" in check) {
     return stableJson(check.equals) === stableJson(value);
   }

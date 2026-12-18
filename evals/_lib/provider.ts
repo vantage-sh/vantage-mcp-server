@@ -1,8 +1,10 @@
 import type { ApiProvider, CallApiContextParams, ProviderOptions, ProviderResponse } from "promptfoo";
+import { MOCK_ACCOUNTS } from "../mocks";
 import type { ApiFixture } from "./apiFixtures";
 import { pickTools } from "./distractors";
 import { languageModelFor, parseModelSpec, providerOptionsFor } from "./models";
 import { runToolSelection } from "./runToolSelection";
+import { readSkill } from "./skills";
 
 type ProviderConfig = {
   modelId?: string;
@@ -31,6 +33,9 @@ export default class ToolSelectionProvider implements ApiProvider {
 
     if (!modelId) {
       return { error: "Provider config must include modelId." };
+    }
+    if (context?.vars?.account !== undefined) {
+      return this.runWorkflowCase(prompt, modelId, context.vars);
     }
     if (typeof target !== "string" || target.length === 0) {
       return { error: "Test vars.target must be the tool under evaluation." };
@@ -75,6 +80,40 @@ export default class ToolSelectionProvider implements ApiProvider {
         handlers: fixtures ? "fixtures" : "no-op",
         target,
         toolNames,
+        toolCalls: result.toolCalls,
+        effort: handle.effort,
+      },
+    };
+  }
+
+  private async runWorkflowCase(
+    prompt: string,
+    modelId: string,
+    vars: CallApiContextParams["vars"]
+  ): Promise<ProviderResponse> {
+    const createAccount = MOCK_ACCOUNTS[String(vars.account)];
+    if (!createAccount) {
+      return { error: `Test vars.account is not a mock account: ${String(vars.account)}.` };
+    }
+    const toolNames = vars.toolNames as string[];
+    const handle = parseModelSpec(modelId);
+    const result = await runToolSelection({
+      prompt,
+      model: languageModelFor(handle),
+      toolNames,
+      providerOptions: providerOptionsFor(handle),
+      account: createAccount(),
+      maxSteps: vars.maxSteps as number,
+      skill: typeof vars.skill === "string" ? readSkill(vars.skill) : undefined,
+    });
+    return {
+      output: result,
+      metadata: {
+        modelId: handle.id,
+        mode: "workflow",
+        handlers: "mock-account",
+        toolNames,
+        skill: vars.skill,
         toolCalls: result.toolCalls,
         effort: handle.effort,
       },

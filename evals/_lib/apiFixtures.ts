@@ -1,6 +1,7 @@
 import type { Path, ResponseBodyForPathAndMethod, SupportedMethods } from "@vantage-sh/vantage-client";
 import type { ToolCallContext } from "../../src/tools/structure/registerTool";
 import { type CallCheck, failedChecks } from "./checks";
+import type { MockAccount } from "./mockAccount";
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -60,13 +61,14 @@ function toJson(value: unknown): JsonValue {
 
 /**
  * Serves the first fixture matching tool, endpoint, method, params, and `when` checks, and records
- * every request. An unmatched request returns an API error, so the handler fails the way a
- * rejected request would.
+ * every request. Requests that no fixture matches go to `account`, if there is one. A request
+ * nothing answers returns an API error, so the handler fails the way a rejected request would.
  */
 export function createFixtureApi(
   fixtures: readonly ApiFixture[],
   requests: ApiRequestRecord[],
-  call: { toolName: string; input: unknown }
+  call: { toolName: string; input: unknown },
+  account?: MockAccount
 ): ToolCallContext["callVantageApi"] {
   // Fixtures are looked up by value, so the per-endpoint types only matter to callers.
   const callVantageApi = async (endpoint: string, params: unknown, method: string) => {
@@ -79,15 +81,16 @@ export function createFixtureApi(
         (candidate.params === undefined || isSubset(candidate.params, sent)) &&
         (candidate.when === undefined || failedChecks(candidate.when, { input: call.input, params: sent }).length === 0)
     );
-    requests.push({ endpoint, method, params: sent, matched: fixture !== undefined });
+    const result = fixture?.result ?? account?.respond({ endpoint, method, params: sent });
+    requests.push({ endpoint, method, params: sent, matched: result !== undefined });
 
-    if (!fixture) {
+    if (!result) {
       return {
         ok: false,
         errors: [{ message: `No eval fixture matches ${method} ${endpoint} ${JSON.stringify(sent)}` }],
       };
     }
-    return fixture.result;
+    return result;
   };
   return callVantageApi as ToolCallContext["callVantageApi"];
 }

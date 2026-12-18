@@ -1,4 +1,4 @@
-import type { ApiRequestRecord } from "./apiFixtures";
+import type { ApiRequestRecord, JsonValue } from "./apiFixtures";
 
 export type ToolCallRecord = {
   toolName: string;
@@ -12,6 +12,8 @@ export type ToolCallRecord = {
 export type ToolSelectionOutput = {
   toolCalls: ToolCallRecord[];
   text: string;
+  /** What the mock account holds after a workflow run. */
+  state?: JsonValue;
 };
 
 export type ToolCallScore = {
@@ -30,6 +32,7 @@ export function parseToolSelectionOutput(output: unknown): ToolSelectionOutput {
   return {
     toolCalls: Array.isArray(record.toolCalls) ? record.toolCalls : [],
     text: typeof record.text === "string" ? record.text : "",
+    ...(record.state === undefined ? {} : { state: record.state }),
   };
 }
 
