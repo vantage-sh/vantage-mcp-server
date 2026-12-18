@@ -7,7 +7,9 @@
   "name": "vantage-mcp",
   "main": "src/cf-worker.ts",
   "compatibility_date": "2025-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  // Detect disconnects and propagate cancellation to Core fetches. Environments
+  // with their own flag lists must repeat both request signal flags.
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal", "request_signal_passthrough"],
   "assets": {
     "directory": "public",
   },
@@ -71,9 +73,15 @@
         },
       ],
       // CIMD requires public routing for all fetches, including Core API calls.
-      "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+      "compatibility_flags": [
+        "nodejs_compat",
+        "global_fetch_strictly_public",
+        "enable_request_signal",
+        "request_signal_passthrough"
+      ],
       "vars": {
         "MCP_OAUTH_METADATA_ENABLED": "true",
+        "MCP_STATELESS_ENABLED": "true",
         "SELF_CALLBACK_URL": "https://hosted-mcp-staging.vantage.sh/callback",
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
@@ -122,9 +130,15 @@
           "custom_domain": true,
         },
       ],
-      "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+      "compatibility_flags": [
+        "nodejs_compat",
+        "global_fetch_strictly_public",
+        "enable_request_signal",
+        "request_signal_passthrough"
+      ],
       "vars": {
         "MCP_OAUTH_METADATA_ENABLED": "true",
+        "MCP_STATELESS_ENABLED": "true",
         "SELF_CALLBACK_URL": "https://mcp.vantage.sh/callback",
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
