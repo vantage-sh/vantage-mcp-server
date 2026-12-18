@@ -32,7 +32,7 @@
     "hono": "4.12.12",
     "jose": "^6.3.1",
     "oauth4webapi": "^3.8.9",
-    "workers-tagged-logger": "^1.0.0",
+    "workers-tagged-logger": "^2.0.0",
     "zod": "^4.4.3"
   },
   "overrides": {
