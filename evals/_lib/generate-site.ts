@@ -12,8 +12,10 @@ function resultTool(result: EvaluateResult): string {
   return String(result.testCase.metadata?.tool ?? result.vars?.target ?? "unknown");
 }
 
+/** Includes the scenario, so two scenarios with the same prompt get their own rows. */
 function resultPhrasing(result: EvaluateResult): string {
-  return String(result.testCase.metadata?.phrasing ?? "");
+  const { phrasing, scenario } = result.testCase.metadata ?? {};
+  return [phrasing, scenario].filter(Boolean).join(" · ");
 }
 
 function cellText(result: EvaluateResult): string {
