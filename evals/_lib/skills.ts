@@ -16,7 +16,7 @@ export function readSkill(name: string): EvalSkill {
 }
 
 export function parseSkill(name: string, markdown: string): EvalSkill {
-  const frontmatter = markdown.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+  const frontmatter = markdown.replaceAll("\r\n", "\n").match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
   const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, "$2");
   const description = frontmatter.match(/^description: (.+)$/m)?.[1];
   const tools = frontmatter.match(/^tools: \[(.+)\]$/m)?.[1].split(",");

@@ -114,6 +114,11 @@ describe("parseSkill", () => {
     });
     const quoted = SKILL_MD.replace("[list-folders, create-folder]", `["list-folders", 'create-folder']`);
     expect(parseSkill("tidy-folders", quoted).tools).toEqual(["list-folders", "create-folder"]);
+    const windows = parseSkill("tidy-folders", SKILL_MD.replaceAll("\n", "\r\n"));
+    expect(windows).toMatchObject({
+      description: "Creates folders. Load it first.",
+      tools: ["list-folders", "create-folder"],
+    });
     expect(() => parseSkill("broken", "---\nname: broken\n---")).toThrow("src/skills/broken/SKILL.md");
   });
 });
@@ -194,6 +199,25 @@ describe("running a workflow", () => {
     expect(assertWorkflow(output, { vars: test.vars })).toMatchObject({
       pass: false,
       reason: expect.stringContaining("state() threw: no filter"),
+    });
+  });
+
+  it("does not count a call the tool's schema rejects as a step", async () => {
+    const [test] = buildWorkflowCases({
+      ...definition,
+      scenarios: [{ scenario: "invalid", input: "Create a folder.", steps: [{ tools: ["create-folder"] }] }],
+    });
+    const output = await runToolSelection({
+      prompt: "Create a folder.",
+      model: scriptedModel([["create-folder", { title: 42 }]], "Done."),
+      toolNames: definition.tools,
+      account: createFoldersAccount(),
+      maxSteps: 5,
+    });
+    expect(output.toolCalls[0].error).toContain("Invalid input for tool create-folder");
+    expect(assertWorkflow(output, { vars: test.vars })).toMatchObject({
+      pass: false,
+      reason: expect.stringContaining("step 1: create-folder"),
     });
   });
 
