@@ -79,11 +79,14 @@
           "id": "83fde579986c4285bafceefe877c970a",
         },
       ],
-      // Preserve deployed migration history until the namespace is retired.
       "migrations": [
         {
           "tag": "v2",
           "new_sqlite_classes": ["VantageMCP"],
+        },
+        {
+          "tag": "retire-vantage-mcp",
+          "deleted_classes": ["VantageMCP"],
         },
       ],
     },
@@ -127,8 +130,13 @@
           "id": "aa9945510d56453da98ea1af611e84f3",
         },
       ],
-      // Preserve deployed migration history until the namespace is retired.
-      "migrations": [],
+      // Production's namespace predates this config. The v2 creation step is staging-only.
+      "migrations": [
+        {
+          "tag": "retire-vantage-mcp",
+          "deleted_classes": ["VantageMCP"],
+        },
+      ],
     },
   },
 }

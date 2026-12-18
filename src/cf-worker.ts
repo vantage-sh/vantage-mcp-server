@@ -1,4 +1,3 @@
-import { DurableObject } from "cloudflare:workers";
 import OAuthProvider, { type OAuthHelpers, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
 import { Hono } from "hono";
@@ -23,10 +22,6 @@ import { tracer } from "./tracing";
 const CLIENT_REGISTRATION_TTL_SECONDS = 90 * 24 * 60 * 60;
 // Refresh tokens expire 30 days after the initial code exchange, even if rotated.
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
-
-// Keep the deployed class export until the separate Durable Object migration
-// retires its namespaces (ENG-2837). No request is routed to these objects.
-export class VantageMCP extends DurableObject {}
 
 // Initialize the Hono app with the routes for the OAuth Provider.
 const app = new Hono<{ Bindings: AppEnv & { OAUTH_PROVIDER: OAuthHelpers } }>();
