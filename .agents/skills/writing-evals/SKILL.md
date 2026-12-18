@@ -52,7 +52,7 @@ Otherwise write the case, check it with the free commands below, and hand off th
 | `npm run eval -- --tool <name> --filter-failing <result.json> --model <slug>` | **Yes** | Re-run failures and keep the other cells. **Not after editing the case** (see below) |
 | `npm run eval:all -- --model <slug>` | **Yes** | Refresh everything for one model |
 
-`--filter-failing` replays the prompt, checks and fixtures saved in the result JSON. Use it after changing a tool, a skill or a mock account. If you changed the case file, run the whole file, or you pay to run the old case again.
+`--filter-failing` replays the prompt, checks and fixtures saved in the result JSON. Use it after changing a tool, a skill's instructions or a mock account. If you changed the case file or a skill's `tools:` list, run the whole file, or you pay to run the old case again.
 
 `--tool` is the case file's name without `.eval.ts`, so it also selects workflows. [EVALS.md](../../../EVALS.md) covers model slugs, stored results and the published report.
 

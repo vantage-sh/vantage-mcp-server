@@ -1,5 +1,6 @@
 import type { TestCase } from "promptfoo";
 import type { WorkflowExpectation } from "./assertWorkflow";
+import { isPositiveCheck } from "./checks";
 import { readSkill } from "./skills";
 
 export type WorkflowScenario = WorkflowExpectation & {
@@ -34,11 +35,17 @@ export function buildWorkflowCases(definition: WorkflowEvalDefinition): TestCase
     : [{ phrasing: "workflow" }];
 
   return definition.scenarios.flatMap(({ scenario, input, ...expect }) => {
-    // A skillOnly check is dropped from the baseline, which would then pass without doing anything.
-    if (!expect.steps?.length && !expect.state?.length && !expect.answer?.some((check) => !check.skillOnly)) {
+    // Otherwise a run that does nothing could pass: negative checks pass on missing state, and
+    // skillOnly checks are dropped from the baseline.
+    const hasPositiveCheck =
+      expect.steps?.length || expect.state?.some(isPositiveCheck) || expect.answer?.some((check) => !check.skillOnly);
+    if (!hasPositiveCheck) {
       throw new Error(
-        `${workflow} · ${scenario} needs at least one steps, state or answer check that is not skillOnly.`
+        `${workflow} · ${scenario} needs at least one step, positive state check, or answer check that is not skillOnly.`
       );
+    }
+    if (expect.steps?.some((step) => step.tools.length === 0)) {
+      throw new Error(`${workflow} · ${scenario} has a step with no tools.`);
     }
     const checkedTools = [...(expect.steps ?? []).flatMap((step) => step.tools), ...(expect.forbiddenTools ?? [])];
     const notLoaded = checkedTools.filter((name) => !toolNames.includes(name));

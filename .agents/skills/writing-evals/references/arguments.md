@@ -31,7 +31,9 @@ export default function generateTests() {
         checks: [
           { param: "groupings", includes: "cost_category" },
           { param: "groupings", includes: "cost_subcategory" },
-          { param: "filter", matches: "costs\\.provider = 'aws'" },
+          { param: "workspace_token", equals: "wrkspc_abc123" },
+          // Only AWS, with or without extra parentheses or spaces.
+          { param: "filter", matches: "^\\(*costs\\.provider\\s*=\\s*'aws'\\)*$" },
           { param: "start_date", equals: "2026-11-01" },
           { param: "end_date", equals: "2026-11-30" },
         ],
@@ -48,7 +50,7 @@ The model sees the target and **four other tools**, as in a selection eval. Addi
 
 ## Checks
 
-- `arg` reads the tool input after zod parsing. `param` reads the first API request the handler sent. Prefer `param` when the handler normalizes the value, so a handler fix shows up in the score. Both take a top-level key, such as `settings[include_tax]` for a `query-costs` request.
+- `arg` reads the tool input after zod parsing. `param` reads the first API request the handler sent. Prefer `param` when the handler normalizes the value, so a handler fix shows up in the score. Both take a top-level key, and the two can differ: `query-costs` takes `arg: "settings_include_tax"` and sends `param: "settings[include_tax]"`.
 - **Anything you do not check is not scored**, even if the prompt asks for it.
 - Every scenario needs a positive check: `equals`, `matches` or `includes`. The others also pass when the argument is missing.
 - Check what makes the call right, not one spelling of it. VQL can say the same thing several ways.
@@ -86,13 +88,20 @@ export const rejectedGrouping: ApiFixture = {
 - **`correct`** answers the target's call when every check passes. Make it fit the prompt, so an OpenAI prompt gets `open_ai` rows.
 - **`incorrect`** answers the target otherwise. Return what production would, such as an empty result or an API error. A scenario can set its own.
 - **`fixtures`** answer everything else. A request nothing matches fails the cell. Another tool on the target's endpoint needs its own.
+- `data` is typed as the API's full response for that endpoint, so `npm run type-check` names any field you leave out.
 - The first match wins: `correct`, the scenario's `fixtures`, `incorrect`, then the definition's `fixtures`. The builder limits `correct` and `incorrect` to the target and adds the checks to `correct`.
 
 ## Retries
 
 The run stops after `maxTargetCalls` calls to the target (default 1, set on the definition or a scenario) or `maxSteps` steps (default 6, definition only). At the default the model never sees `correct` or `incorrect`, so a small valid response is enough.
 
+Limits apply after each turn, so a model that makes two calls at once can go over. Those are not counted as retries.
+
 Raise `maxTargetCalls` to see whether the model recovers from its mistake. The first call still decides the result, and the reason says whether a retry fixed it.
+
+## Test it for free
+
+Run the case with a scripted model before paying for a real one: one call that should pass, and one for each mistake. Use the [workflow guide's test](workflow.md#unit-test), but pass `fixtures`, `target` and `maxTargetCalls` from `test.vars` instead of `account`, take `toolNames` from `pickTools(target, distractors)`, and score with `assertScenario`. It catches a misspelled `arg` or `param`.
 
 ## When it fails
 

@@ -152,6 +152,7 @@ export function resultCellIdentity(result: EvaluateResult): string {
     resourceFromResult(result),
     toolFromResult(result),
     result.testCase.metadata?.phrasing ?? null,
+    result.testCase.metadata?.scenario ?? null,
     result.vars?.prompt ?? result.testCase.description ?? result.description ?? null,
   ]);
 }

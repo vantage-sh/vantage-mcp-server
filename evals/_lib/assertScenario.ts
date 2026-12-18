@@ -36,7 +36,7 @@ export function scoreScenario(
       : "";
 
   const attempts = calls.filter((call) => call.toolName === expectation.toolName);
-  const [first, ...retries] = attempts;
+  const [first, ...others] = attempts;
   if (!first) {
     const textSummary = modelText.length > 0 ? ` Model response: ${JSON.stringify(modelText)}.` : "";
     return {
@@ -46,6 +46,8 @@ export function scoreScenario(
     };
   }
 
+  // A call made in the same turn as the first had not seen its result, so it is not a retry.
+  const retries = others.filter((call) => call.turn === undefined || call.turn !== first.turn);
   const failed = failuresFor(first, expectation.checks);
   const runFailed = callFailed(first) || unmatched.length > 0;
   const pass = failed.length === 0 && !runFailed;
@@ -57,13 +59,11 @@ export function scoreScenario(
   const failedSummary = failed.length > 0 ? ` Failed: ${failed.map(describeCheck).join("; ")}.` : "";
   let retrySummary = "";
   if ((failed.length > 0 || callFailed(first)) && retries.length > 0) {
-    const fixedAt = retries.findIndex(
-      (call) => !callFailed(call) && failuresFor(call, expectation.checks).length === 0
-    );
+    const fixed = retries.find((call) => !callFailed(call) && failuresFor(call, expectation.checks).length === 0);
     retrySummary =
-      fixedAt === -1
+      fixed === undefined
         ? ` Not fixed in ${retries.length} retr${retries.length === 1 ? "y" : "ies"}.`
-        : ` Fixed on attempt ${fixedAt + 2}: ${summarize(retries[fixedAt])}.`;
+        : ` Fixed on attempt ${attempts.indexOf(fixed) + 1}: ${summarize(fixed)}.`;
   }
 
   return {

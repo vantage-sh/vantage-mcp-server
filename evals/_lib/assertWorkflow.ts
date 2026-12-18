@@ -46,6 +46,7 @@ export type WorkflowRun = {
   text: string;
   finishReason?: string;
   state?: JsonValue;
+  stateError?: string;
   skill?: string;
 };
 
@@ -84,7 +85,7 @@ function completedSteps(calls: readonly ToolCallRecord[], steps: readonly Workfl
 
 /** Scores what the run achieved. The route is left open except for `steps` and `forbiddenTools`. */
 export function scoreWorkflow(
-  { calls, text, finishReason, state, skill }: WorkflowRun,
+  { calls, text, finishReason, state, stateError, skill }: WorkflowRun,
   expected: WorkflowExpectation
 ): ToolCallScore {
   const turnsWhere = (matches: (call: ToolCallRecord) => boolean) =>
@@ -123,6 +124,7 @@ export function scoreWorkflow(
     ...(expected.answer ?? [])
       .filter((check) => skill || !check.skillOnly)
       .map(({ label, matches }) => ({ label: `answer ${label}`, pass: new RegExp(matches, "i").test(text) })),
+    ...(stateError === undefined ? [] : [{ label: `the mock account's state() threw: ${stateError}`, pass: false }]),
     { label: "finishes with an answer", pass: answered },
     {
       label: "every API request is modeled by the mock account",
@@ -147,7 +149,7 @@ export function scoreWorkflow(
 
 export default function assertWorkflow(output: unknown, context: { vars?: Record<string, unknown> }): ToolCallScore {
   const expected = context.vars?.expect as WorkflowExpectation | undefined;
-  if (!expected || (!expected.steps && !expected.state && !expected.answer)) {
+  if (!expected || (!expected.steps?.length && !expected.state?.length && !expected.answer?.length)) {
     return { pass: false, score: 0, reason: "Test vars.expect must list steps, state or answer checks." };
   }
   const { toolCalls, ...run } = parseToolSelectionOutput(output);

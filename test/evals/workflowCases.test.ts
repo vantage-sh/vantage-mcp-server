@@ -87,7 +87,10 @@ describe("buildWorkflowCases", () => {
   it("rejects a scenario that checks nothing about the outcome", () => {
     const build = (expectation: WorkflowExpectation) =>
       buildWorkflowCases({ ...definition, scenarios: [{ scenario: "empty", input: "Do it.", ...expectation }] });
-    expect(() => build({ forbiddenTools: ["get-myself"] })).toThrow("at least one steps, state or answer check");
+    expect(() => build({ forbiddenTools: ["get-myself"] })).toThrow("needs at least one step, positive state check");
+    const negative = [{ label: "no Finance", path: "folders.0.title", notMatches: "Finance" }];
+    expect(() => build({ state: negative })).toThrow("positive state check");
+    expect(() => build({ steps: [{ tools: [] }] })).toThrow("a step with no tools");
     // Without the skill, this scenario would have nothing left to check.
     const skillOnly = [{ label: "links to the folder", matches: "/go/", skillOnly: true }];
     expect(() => build({ answer: skillOnly })).toThrow("that is not skillOnly");
@@ -169,6 +172,28 @@ describe("running a workflow", () => {
     expect(assertWorkflow(output, { vars: test.vars })).toMatchObject({
       pass: false,
       reason: expect.stringContaining("Failed: finishes with an answer."),
+    });
+  });
+
+  it("keeps the calls and fails the run when the account cannot report its state", async () => {
+    const [test] = buildWorkflowCases(definition);
+    const account: MockAccount = {
+      ...createFoldersAccount(),
+      state: () => {
+        throw new Error("no filter");
+      },
+    };
+    const output = await runToolSelection({
+      prompt: "Create a Finance folder.",
+      model: scriptedModel([createFolder], "Done."),
+      toolNames: definition.tools,
+      account,
+      maxSteps: 5,
+    });
+    expect(output.toolCalls).toHaveLength(1);
+    expect(assertWorkflow(output, { vars: test.vars })).toMatchObject({
+      pass: false,
+      reason: expect.stringContaining("state() threw: no filter"),
     });
   });
 

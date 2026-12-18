@@ -136,6 +136,20 @@ describe("scoreScenario", () => {
     expect(result.reason).toContain("sort_direction requires sort_column");
   });
 
+  it("does not count a second call in the same turn as a retry", () => {
+    const input = {
+      filter: "(costs.provider = 'aws' AND costs.category = 'Data Transfer')",
+      workspace_token: "wrkspc_abc123",
+    };
+    const wrong = { ...queryCostsCall(input, { groupings: "region" }), turn: 0 };
+    const good = queryCostsCall(input, { groupings: "cost_subcategory" });
+
+    const parallel = scoreScenario([wrong, { ...good, turn: 0 }], categoryExpectation);
+    expect(parallel.pass).toBe(false);
+    expect(parallel.reason).not.toMatch(/Fixed|Not fixed/);
+    expect(scoreScenario([wrong, { ...good, turn: 1 }], categoryExpectation).reason).toContain("Fixed on attempt 2");
+  });
+
   it("does not count a retry that failed as a fix", () => {
     const input = {
       filter: "(costs.provider = 'aws' AND costs.category = 'Data Transfer')",

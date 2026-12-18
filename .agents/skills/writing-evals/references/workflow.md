@@ -69,6 +69,7 @@ Judge the outcome first. Add route checks only where the route matters. Every ru
 | `forbiddenTools` | Calls that must never happen, such as a write during an investigation. They must be in `tools`, or the model could not make them. |
 
 - **The right steps can still do damage.** `update-dashboard` replaces the whole widget list, so a run can make every call in order and delete the other widgets. Check what must survive as well as what must be added.
+- **Include a check that fails if the model does nothing.** "The archived dashboard is unchanged" passes on its own.
 - **Require order only when a step depends on an earlier one.** Otherwise the eval tests whether the model copies your route.
 - **Check passed-along values through `state`.** The template's account gives every new report the token `NEW_REPORT`, so finding it on the dashboard proves the model used the token it got back.
 - **Pick answers that need the work**, such as a date or account ID. Accept every reasonable way to write them.
@@ -92,20 +93,28 @@ export const AWS_REPORT = "rprt_a1a1a1a1a1a1a1a1";
 export const STORAGE_REPORT = "rprt_c3c3c3c3c3c3c3c3";
 export const NEW_REPORT = "rprt_d4d4d4d4d4d4d4d4";
 
+/** The AWS services a filter covers. Returns the filter itself if it is in a form this does not read. */
+function servicesIn(filter = "no filter"): string[] {
+  const [provider, service, ...rest] = filter.replace(/[\s()]/g, "").split("AND").sort();
+  const names = service?.match(/^costs\.service(?:=|IN)('[^']+'(?:,'[^']+')*)$/)?.[1];
+  if (provider !== "costs.provider='aws'" || !names || rest.length > 0) return [filter];
+  return names.replaceAll("'", "").split(",").sort();
+}
+
 export function createDashboardsAccount(): MockAccount {
   // Created inside the function, so every run starts fresh.
-  const reports: { token: string; filter: string }[] = [];
+  const reports: { token: string; filter?: string }[] = [];
   const widgets: Record<string, string[]> = { [ENGINEERING]: [AWS_REPORT, STORAGE_REPORT], [ARCHIVED]: [AWS_REPORT] };
 
   return {
     // `params` is the query string or the body, whichever the request has.
     respond({ endpoint, method, params }) {
       if (method === "POST" && endpoint === "/v2/cost_reports") {
-        const { title, filter } = params as { title: string; filter: string };
+        const { title, filter } = params as { title: string; filter?: string };
         reports.push({ token: NEW_REPORT, filter });
         return { ok: true, data: { token: NEW_REPORT, title, filter } };
       }
-      const [, dashboard] = endpoint.match(/^\/v2\/dashboards\/(.+)$/) ?? [];
+      const [, dashboard] = endpoint.match(/^\/v2\/dashboards\/([^/]+)$/) ?? [];
       if (method === "PUT" && dashboard) {
         if (!(dashboard in widgets)) return { ok: false, errors: [{ message: "Dashboard not found" }] };
         const sent = (params as { widgets?: { widgetable_token: string }[] }).widgets;
@@ -116,8 +125,9 @@ export function createDashboardsAccount(): MockAccount {
       return undefined;
     },
     state: () => ({
-      created_reports: reports.map(({ token, filter }) => ({ token, services: filter.match(/Amazon\w+/g) ?? [] })),
-      widgets,
+      created_reports: reports.map(({ token, filter }) => ({ token, services: servicesIn(filter) })),
+      // Sorted, because the order of widgets does not matter here.
+      widgets: Object.fromEntries(Object.entries(widgets).map(([token, reports]) => [token, [...reports].sort()])),
     }),
   };
 }
@@ -125,11 +135,14 @@ export function createDashboardsAccount(): MockAccount {
 
 - `respond` answers requests. Return an API error for something the real API would reject, and `undefined` for something the mock does not cover. `undefined` or a thrown error fails the cell. Do not quietly ignore a parameter you do not model: the model would be judged on a wrong answer.
 - **Cover every reasonable request** from the loaded tools. Extend the account instead of narrowing the prompt.
-- `state` returns what checks need. Describe meaning rather than raw input, such as which services a filter covers, so equivalent VQL passes.
+- `state` returns what checks need. Describe meaning rather than raw input, such as which services a filter covers, so equivalent VQL passes. Anything it cannot read must fail the check, not look right.
 - Copy how the API behaves, including what it drops or resets. Check Core or the API docs rather than guessing.
 - Keep facts the API does not return out of the responses.
+- Account responses are not type-checked. Compare them with the Vantage client's types.
 
-Unit-test the case in `test/evals/` with a scripted model: one run that should pass, and one for each trap that should fail. This costs nothing and catches a check that can never fail.
+## Unit test
+
+Test the case in `test/evals/` with a scripted model: one run that should pass, and one for each trap that should fail. This costs nothing and catches a check that can never fail.
 
 ```ts
 import assertWorkflow from "../../evals/_lib/assertWorkflow";
@@ -140,7 +153,14 @@ const [test] = generateTests();
 const output = await runToolSelection({
   prompt: String(test.vars?.prompt),
   // One call per turn, then the answer.
-  model: scriptedModel([["query-costs", { /* args */ }], ["create-cost-report", { /* args */ }]], "EC2 cost the most."),
+  model: scriptedModel(
+    [
+      ["query-costs", { /* args */ }],
+      ["create-cost-report", { /* args */ }],
+      ["update-dashboard", { /* args, with every existing widget and the new report */ }],
+    ],
+    "EC2 cost the most, so I added a report for it."
+  ),
   toolNames: test.vars?.toolNames as string[],
   account: createDashboardsAccount(),
   maxSteps: test.vars?.maxSteps as number,

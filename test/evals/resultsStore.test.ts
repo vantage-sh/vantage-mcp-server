@@ -67,6 +67,18 @@ describe("resultsStore helpers", () => {
     expect(summary.results).toHaveLength(3);
   });
 
+  it("keeps scenarios apart when they share a prompt", () => {
+    const scenario = (name: string, success: boolean) =>
+      result({
+        testCase: { metadata: { tool: "get-myself", resource: "current-user", phrasing: "scenario", scenario: name } },
+        success,
+      });
+    const passing = scenario("a", true);
+    const rerun = scenario("b", true);
+
+    expect(mergeResultCells([passing, scenario("b", false)], [rerun])).toEqual([passing, rerun]);
+  });
+
   it("merges rerun cells without dropping cells that were filtered out", () => {
     const storedFailure = result({ success: false, score: 0 });
     const storedOtherCell = result({

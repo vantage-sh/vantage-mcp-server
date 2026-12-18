@@ -18,6 +18,8 @@ export type ToolSelectionOutput = {
   finishReason?: string;
   /** What the mock account holds after a workflow run. */
   state?: JsonValue;
+  /** Set when the mock account threw while reporting its state. */
+  stateError?: string;
 };
 
 export type ToolCallScore = {
@@ -38,6 +40,7 @@ export function parseToolSelectionOutput(output: unknown): ToolSelectionOutput {
     text: typeof record.text === "string" ? record.text : "",
     ...(record.finishReason === undefined ? {} : { finishReason: record.finishReason }),
     ...(record.state === undefined ? {} : { state: record.state }),
+    ...(record.stateError === undefined ? {} : { stateError: record.stateError }),
   };
 }
 

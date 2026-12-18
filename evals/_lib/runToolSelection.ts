@@ -90,11 +90,15 @@ export async function runToolSelection(opts: {
       return record;
     });
 
-  const state = opts.account?.state?.();
-  return {
-    toolCalls,
-    text: result.text,
-    ...(opts.account ? { finishReason: result.finishReason } : {}),
-    ...(state === undefined ? {} : { state }),
-  };
+  const output: ToolSelectionOutput = { toolCalls, text: result.text };
+  if (opts.account) {
+    output.finishReason = result.finishReason;
+    try {
+      output.state = opts.account.state?.();
+    } catch (error) {
+      // Scored as a failure, so the calls that were paid for are still stored.
+      output.stateError = errorMessage(error);
+    }
+  }
+  return output;
 }
