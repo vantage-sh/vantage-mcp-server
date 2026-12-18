@@ -458,17 +458,34 @@ it.each(["2025-11-25", "2026-07-28"])(
       expect(core).not.toHaveBeenCalled();
 
       for (const call of [
+        { name: "list-anomalies", arguments: { cost_report_token: "rprt_123" } },
         { name: "get-anomaly", arguments: { anomaly_alert_token: "anmly_alrt_123" } },
         { name: "get-provider-resource", arguments: { resource_token: "prvdr_rsrc_123", include_cost: true } },
         { name: "get-cost-report", arguments: { cost_report_token: "rprt_123" } },
         {
+          name: "query-costs",
+          arguments: {
+            workspace_token: "wrkspc_123",
+            filter:
+              "(costs.provider = 'aws') AND (costs.provider = 'aws' AND costs.service = 'AmazonEC2' AND costs.category = 'Data Transfer')",
+            start_date: "2025-02-05",
+            end_date: "2025-02-26",
+            date_bin: "day",
+            groupings: ["provider", "service", "cost_category"],
+            settings_aggregate_by: "cost",
+          },
+        },
+        {
           name: "list-costs",
           arguments: {
             cost_report_token: "rprt_123",
-            start_date: "2025-02-12",
+            start_date: "2025-02-05",
             end_date: "2025-02-26",
             date_bin: "day",
-            groupings: ["provider", "service"],
+            groupings: ["provider", "service", "cost_category"],
+            settings_aggregate_by: "cost",
+            sort_column: "amount",
+            sort_direction: "desc",
           },
         },
       ]) {
@@ -484,9 +501,11 @@ it.each(["2025-11-25", "2026-07-28"])(
           new Headers(init.headers).get("authorization"),
         ])
       ).toEqual([
+        ["/v2/anomaly_alerts", "GET", "Bearer member"],
         ["/v2/anomaly_alerts/anmly_alrt_123", "GET", "Bearer member"],
         ["/v2/resources/prvdr_rsrc_123", "GET", "Bearer member"],
         ["/v2/cost_reports/rprt_123", "GET", "Bearer member"],
+        ["/v2/costs", "GET", "Bearer member"],
         ["/v2/costs", "GET", "Bearer member"],
       ]);
     } finally {

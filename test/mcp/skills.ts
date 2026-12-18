@@ -26,7 +26,14 @@ export async function verifySkillCatalog(client: Client) {
       frontmatter: {
         name: "anomaly-investigation",
         description: expect.stringContaining("cost anomaly"),
-        tools: ["get-anomaly", "get-provider-resource", "get-cost-report", "list-costs"],
+        tools: [
+          "list-anomalies",
+          "get-anomaly",
+          "get-cost-report",
+          "query-costs",
+          "list-costs",
+          "get-provider-resource",
+        ],
       },
       resources: [file],
     },
