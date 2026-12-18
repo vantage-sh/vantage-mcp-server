@@ -117,7 +117,37 @@ describe("scoreScenario", () => {
     );
 
     expect(result.pass).toBe(false);
+    expect(result.score).toBeCloseTo(5 / 6);
     expect(result.reason).toMatch(/No fixture matched: GET \/v2\/costs/);
+  });
+
+  it("fails a first call that passes its checks but was rejected", () => {
+    const rejected: ToolCallRecord = {
+      toolName: "query-costs",
+      input: { workspace_token: "wrkspc_abc123" },
+      error: "sort_direction requires sort_column",
+    };
+    const result = scoreScenario([rejected], {
+      toolName: "query-costs",
+      checks: [{ arg: "workspace_token", equals: "wrkspc_abc123" }],
+    });
+
+    expect(result).toMatchObject({ pass: false, score: 0.5 });
+    expect(result.reason).toContain("sort_direction requires sort_column");
+  });
+
+  it("does not count a retry that failed as a fix", () => {
+    const input = {
+      filter: "(costs.provider = 'aws' AND costs.category = 'Data Transfer')",
+      workspace_token: "wrkspc_abc123",
+    };
+    const wrong = queryCostsCall(input, { groupings: "region" });
+    const unmatched = queryCostsCall(input, { groupings: "cost_subcategory" }, false);
+    const errored = { ...queryCostsCall(input, { groupings: "cost_subcategory" }), error: "Invalid date" };
+    const good = queryCostsCall(input, { groupings: "cost_subcategory" });
+
+    expect(scoreScenario([wrong, unmatched, errored], categoryExpectation).reason).toContain("Not fixed in 2 retries.");
+    expect(scoreScenario([wrong, errored, good], categoryExpectation).reason).toContain("Fixed on attempt 3");
   });
 
   it("fails when the target is never called", () => {

@@ -3,6 +3,8 @@ import { type ApiFixture, type ApiRequestRecord, createFixtureApi, isSubset } fr
 
 const emptyCosts = { costs: [], total_cost: { amount: "0.00", currency: "USD" } };
 
+const queryCosts = (input: unknown) => ({ toolName: "query-costs", input });
+
 describe("isSubset", () => {
   it("matches object subsets and exact arrays", () => {
     expect(isSubset({ a: 1 }, { a: 1, b: 2 })).toBe(true);
@@ -24,7 +26,7 @@ describe("createFixtureApi", () => {
       { endpoint: "/v2/costs", method: "GET", result: { ok: true, data: emptyCosts } },
     ];
     const requests: ApiRequestRecord[] = [];
-    const callVantageApi = createFixtureApi(fixtures, requests, {});
+    const callVantageApi = createFixtureApi(fixtures, requests, queryCosts({}));
 
     const rejected = await callVantageApi(
       "/v2/costs",
@@ -60,17 +62,17 @@ describe("createFixtureApi", () => {
     const correctInput = { filter: "(costs.provider = 'aws' AND costs.category = 'Data Transfer')" };
     const wrongInput = { filter: "(costs.provider = 'aws' AND costs.cost_category = 'Data Transfer')" };
 
-    const correct = await createFixtureApi(fixtures, [], correctInput)(
+    const correct = await createFixtureApi(fixtures, [], queryCosts(correctInput))(
       "/v2/costs",
       { ...correctInput, workspace_token: "wrkspc_abc123", groupings: "cost_subcategory" },
       "GET"
     );
-    const wrongFilter = await createFixtureApi(fixtures, [], wrongInput)(
+    const wrongFilter = await createFixtureApi(fixtures, [], queryCosts(wrongInput))(
       "/v2/costs",
       { ...wrongInput, workspace_token: "wrkspc_abc123", groupings: "cost_subcategory" },
       "GET"
     );
-    const wrongGrouping = await createFixtureApi(fixtures, [], correctInput)(
+    const wrongGrouping = await createFixtureApi(fixtures, [], queryCosts(correctInput))(
       "/v2/costs",
       { ...correctInput, workspace_token: "wrkspc_abc123", groupings: "subcategory" },
       "GET"
@@ -81,9 +83,28 @@ describe("createFixtureApi", () => {
     expect(wrongGrouping).toEqual({ ok: true, data: emptyCosts });
   });
 
+  it("serves a `tool` fixture only to that tool", async () => {
+    const other = { costs: [], total_cost: { amount: "42.00", currency: "USD" } };
+    const fixtures: ApiFixture[] = [
+      { endpoint: "/v2/costs", method: "GET", tool: "query-costs", result: { ok: true, data: emptyCosts } },
+      { endpoint: "/v2/costs", method: "GET", result: { ok: true, data: other } },
+    ];
+    const params = { cost_report_token: "rprt_abc123" };
+
+    const target = await createFixtureApi(fixtures, [], queryCosts({}))("/v2/costs", params, "GET");
+    const lookup = await createFixtureApi(fixtures, [], { toolName: "list-costs", input: {} })(
+      "/v2/costs",
+      params,
+      "GET"
+    );
+
+    expect(target).toEqual({ ok: true, data: emptyCosts });
+    expect(lookup).toEqual({ ok: true, data: other });
+  });
+
   it("returns an API error and records unmatched requests", async () => {
     const requests: ApiRequestRecord[] = [];
-    const callVantageApi = createFixtureApi([], requests, {});
+    const callVantageApi = createFixtureApi([], requests, { toolName: "get-myself", input: {} });
 
     const response = await callVantageApi("/v2/me", {}, "GET");
 

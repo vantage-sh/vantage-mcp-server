@@ -145,7 +145,7 @@ Each scenario runs every loaded tool's real handler. `callVantageApi` is replace
 
 - **Correct** — the target's request gets the scenario's `correct` response: synthetic data that answers the prompt.
 - **Wrong** — it gets the `incorrect` response (the definition's default, or the scenario's own), such as an empty result. Give the model a reason to retry, the way production would.
-- The run stops after `maxTargetCalls` target calls (default 1) or `maxSteps` steps (default 6), whichever comes first. The cell passes only if the **first** target call passes every check.
+- The run stops after `maxTargetCalls` target calls (default 1) or `maxSteps` steps (default 6), whichever comes first. The cell passes only if the **first** target call succeeds and passes every check.
 - Raise `maxTargetCalls` on the definition, or on one scenario, for multi-call flows such as pagination, or to see whether a retry fixes a wrong call (the reason then says). Lookup calls don't count, but keep `maxSteps` high enough to cover them plus the target calls. A step with parallel target calls can go past the limit; the run stops after that step.
 
 ```ts
@@ -182,6 +182,7 @@ export default function generateTests() {
 - **Prefer `param` checks** when the handler normalizes the value, so a handler fix shows up in the score. Use `arg` checks for values the handler passes through unchanged, such as `filter`.
 - **Give every scenario at least one positive check.** Checks that only say what must not appear pass when the model omits the argument entirely.
 - **Make the `correct` response fit the prompt** (an OpenAI prompt gets `open_ai` rows), so the model can finish once it gets the query right.
+- **`correct` and `incorrect` answer only the target.** Another tool on the same endpoint, such as `list-costs` beside `query-costs`, needs its own fixture in `fixtures`. Set `tool` on a fixture to limit it to one tool.
 - **Fixture order** is `correct`, then the scenario's `fixtures`, then `incorrect`, then the definition's `fixtures`. Put a production-style API error for one known mistake in the scenario's `fixtures`; give every lookup tool the case allows a fixture in the definition's. Requests without a match return an API error and fail the cell.
 - **Shared fixtures** live in `evals/mocks/<resource>/` and are typed against the Vantage client's response bodies; cases import them instead of writing payloads inline.
 - **Fixture data is synthetic.** Fixtures and requests are stored in result JSON, which is published to GitHub Pages. Never copy responses from a real account.

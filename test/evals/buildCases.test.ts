@@ -68,7 +68,12 @@ describe("buildScenarioCases", () => {
     expect(cases[0].vars).toMatchObject({
       target: "query-costs",
       distractors: ["list-costs"],
-      fixtures: [{ ...answer, when: checks }, rejection, empty, lookup],
+      fixtures: [
+        { ...answer, tool: "query-costs", when: checks },
+        rejection,
+        { ...empty, tool: "query-costs" },
+        lookup,
+      ],
       maxSteps: 3,
       expect: { toolName: "query-costs", checks: [{ param: "groupings", includes: "cost_category" }] },
     });

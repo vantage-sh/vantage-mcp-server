@@ -14,8 +14,13 @@ function failuresFor(call: ToolCallRecord, checks: readonly CallCheck[]): CallCh
   return failedChecks(checks, { input: call.input, params: call.requests?.[0]?.params });
 }
 
+/** A call that passes its checks can still fail: rejected input, an API error, or a missing fixture. */
+function callFailed(call: ToolCallRecord): boolean {
+  return call.error !== undefined || (call.requests ?? []).some((request) => !request.matched);
+}
+
 /**
- * Passes only when the model's first call to the expected tool passes every check, and every
+ * Passes only when the model's first call to the expected tool succeeds and passes every check, and every
  * API request in the run matched a fixture. Later attempts are reported but never pass the cell.
  */
 export function scoreScenario(
@@ -42,14 +47,19 @@ export function scoreScenario(
   }
 
   const failed = failuresFor(first, expectation.checks);
-  const pass = failed.length === 0 && unmatched.length === 0;
+  const runFailed = callFailed(first) || unmatched.length > 0;
+  const pass = failed.length === 0 && !runFailed;
+  // A failed call or fixture gap counts as one more failed check, so only a passing cell scores 1.
+  const total = expectation.checks.length + (runFailed ? 1 : 0);
   const request = first.requests?.[0]?.params;
   const requestSummary = request === undefined ? "" : ` Request: ${JSON.stringify(request)}.`;
   const errorSummary = first.error ? ` Error: ${first.error}.` : "";
   const failedSummary = failed.length > 0 ? ` Failed: ${failed.map(describeCheck).join("; ")}.` : "";
   let retrySummary = "";
-  if (failed.length > 0 && retries.length > 0) {
-    const fixedAt = retries.findIndex((call) => failuresFor(call, expectation.checks).length === 0);
+  if ((failed.length > 0 || callFailed(first)) && retries.length > 0) {
+    const fixedAt = retries.findIndex(
+      (call) => !callFailed(call) && failuresFor(call, expectation.checks).length === 0
+    );
     retrySummary =
       fixedAt === -1
         ? ` Not fixed in ${retries.length} retr${retries.length === 1 ? "y" : "ies"}.`
@@ -58,12 +68,7 @@ export function scoreScenario(
 
   return {
     pass,
-    score:
-      expectation.checks.length === 0
-        ? pass
-          ? 1
-          : 0
-        : (expectation.checks.length - failed.length) / expectation.checks.length,
+    score: total === 0 ? 1 : (expectation.checks.length - failed.length) / total,
     reason: `${pass ? "First attempt passed" : "First attempt failed"}: ${summarize(first)}. Observed: ${path}.${requestSummary}${errorSummary}${failedSummary}${retrySummary}${fixtureGap}`,
   };
 }

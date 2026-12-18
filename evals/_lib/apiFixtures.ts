@@ -18,6 +18,8 @@ export type ApiFixture = {
     [M in SupportedMethods<P>]: {
       endpoint: P;
       method: M;
+      /** Serves only this tool's requests. Omit to serve any tool that calls the endpoint. */
+      tool?: string;
       /** Subset of the request params. Omit to match every request to this endpoint and method. */
       params?: { [key: string]: JsonValue };
       /** Matches only when every check passes against the calling tool's input and this request. */
@@ -57,14 +59,14 @@ function toJson(value: unknown): JsonValue {
 }
 
 /**
- * Serves the first fixture matching endpoint, method, params, and `when` checks, and records
+ * Serves the first fixture matching tool, endpoint, method, params, and `when` checks, and records
  * every request. An unmatched request returns an API error, so the handler fails the way a
  * rejected request would.
  */
 export function createFixtureApi(
   fixtures: readonly ApiFixture[],
   requests: ApiRequestRecord[],
-  toolInput: unknown
+  call: { toolName: string; input: unknown }
 ): ToolCallContext["callVantageApi"] {
   // Fixtures are looked up by value, so the per-endpoint types only matter to callers.
   const callVantageApi = async (endpoint: string, params: unknown, method: string) => {
@@ -73,8 +75,9 @@ export function createFixtureApi(
       (candidate) =>
         candidate.endpoint === endpoint &&
         candidate.method === method &&
+        (candidate.tool === undefined || candidate.tool === call.toolName) &&
         (candidate.params === undefined || isSubset(candidate.params, sent)) &&
-        (candidate.when === undefined || failedChecks(candidate.when, { input: toolInput, params: sent }).length === 0)
+        (candidate.when === undefined || failedChecks(candidate.when, { input: call.input, params: sent }).length === 0)
     );
     requests.push({ endpoint, method, params: sent, matched: fixture !== undefined });
 

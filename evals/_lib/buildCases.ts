@@ -97,19 +97,16 @@ export type ScenarioEvalDefinition = {
 export function buildScenarioCases(definition: ScenarioEvalDefinition): TestCase[] {
   return definition.scenarios.map((scenario) => {
     const expect: ScenarioExpectation = { toolName: definition.target, checks: scenario.checks };
-    const correct: ApiFixture = { ...scenario.correct, when: scenario.checks };
+    // Only the target gets these. A lookup tool on the same endpoint falls through to the shared fixtures.
+    const correct: ApiFixture = { ...scenario.correct, tool: definition.target, when: scenario.checks };
+    const incorrect: ApiFixture = { ...(scenario.incorrect ?? definition.incorrect), tool: definition.target };
     const maxTargetCalls = scenario.maxTargetCalls ?? definition.maxTargetCalls ?? DEFAULT_MAX_TARGET_CALLS;
     return {
       description: `${definition.target} · scenario · ${scenario.scenario} · ${scenario.input}`,
       vars: {
         prompt: scenario.input,
         target: definition.target,
-        fixtures: [
-          correct,
-          ...(scenario.fixtures ?? []),
-          scenario.incorrect ?? definition.incorrect,
-          ...definition.fixtures,
-        ],
+        fixtures: [correct, ...(scenario.fixtures ?? []), incorrect, ...definition.fixtures],
         expect,
         ...(definition.distractors ? { distractors: definition.distractors } : {}),
         ...(definition.maxSteps ? { maxSteps: definition.maxSteps } : {}),
