@@ -60,8 +60,7 @@ runCommandAndPipeToUser("git", ["checkout", `v${serverMeta.version}`], false);
 // Here comes the fun bit! We want to get a server within the tag context, BUT we do not want to change this context.
 // To do this, we build a script that does the same init above then bundle it. This way, it has its own context.
 const root = join(__dirname, "..", "..", "..");
-const taggedPackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const exportScript = taggedCatalogSource(Boolean(taggedPackage.dependencies?.["@modelcontextprotocol/server"]));
+const exportScript = taggedCatalogSource();
 const tmpFile = join(root, "node_modules", "tag-out.mjs");
 const outTmpFile = join(root, "node_modules", "tag-out-bundle.cjs");
 writeFileSync(tmpFile, exportScript);

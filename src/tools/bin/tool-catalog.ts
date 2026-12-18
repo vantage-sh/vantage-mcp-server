@@ -39,12 +39,10 @@ export function toolDefinitionChanged(tagTool: Tool, mainTool: Tool): boolean {
 }
 
 /** A tag owns its SDK objects; only serialized tool definitions leave its bundle. */
-export function taggedCatalogSource(usesV2: boolean): string {
-  const imports = usesV2
-    ? 'import { Client } from "@modelcontextprotocol/client";\nimport { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";'
-    : 'import { Client } from "@modelcontextprotocol/sdk/client/index.js";\nimport { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";\nimport { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";';
+export function taggedCatalogSource(): string {
   return `import "../src/tools";
-${imports}
+import { Client } from "@modelcontextprotocol/client";
+import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
 import { setupRegisteredTools } from "../src/tools/structure/registerTool";
 import { serverMeta } from "../src/shared";
 export default async function getTools() {

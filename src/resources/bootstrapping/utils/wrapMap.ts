@@ -1,4 +1,4 @@
-import type { ResourceRegistrationHost } from "../../../mcp/registration";
+import type { McpServer } from "@modelcontextprotocol/server";
 
 export default function wrapMap(
   m: Map<
@@ -10,7 +10,7 @@ export default function wrapMap(
     }
   >
 ) {
-  return (s: ResourceRegistrationHost) => {
+  return (s: McpServer) => {
     for (const [key, value] of m.entries()) {
       const uri = `file://vantage/${key}`;
       s.registerResource(

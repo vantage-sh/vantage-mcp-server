@@ -1,7 +1,4 @@
 import { Client } from "@modelcontextprotocol/client";
-import { Client as LegacyClient } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport as LegacyTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { McpServer as LegacyServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { afterEach, expect, it } from "vitest";
 import z from "zod";
@@ -15,7 +12,7 @@ import registerTool, {
 
 afterEach(clearRegisteredToolsForTesting);
 
-it.each(["v1", "v2"])("registers tools and resources with %s without sharing SDK objects", async (version) => {
+it("registers tools and resources with the SDK v2 server", async () => {
   registerTool({
     name: "structured-test",
     title: "Structured Test",
@@ -38,16 +35,13 @@ it.each(["v1", "v2"])("registers tools and resources with %s without sharing SDK
       return {};
     },
   });
-  const server =
-    version === "v1" ? new LegacyServer({ name: "test", version: "1" }) : new McpServer({ name: "test", version: "1" });
+  const server = new McpServer({ name: "test", version: "1" });
   const ctx = { callVantageApi: async () => ({ ok: false as const, errors: [] }) };
   const handles = setupRegisteredTools(server, () => ctx);
   await hideAccessPolicyToolsFromNonOwners(handles, ctx);
   wrapMap(new Map([["test.md", { content: "# VQL", title: "VQL", description: "Test resource" }]]))(server);
-  const client =
-    version === "v1" ? new LegacyClient({ name: "test", version: "1" }) : new Client({ name: "test", version: "1" });
-  const [clientTransport, serverTransport] =
-    version === "v1" ? LegacyTransport.createLinkedPair() : InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);

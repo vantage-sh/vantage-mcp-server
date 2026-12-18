@@ -281,7 +281,7 @@ Re-run the same `--tool` and `--model`. The JSON for that pair is replaced. Do t
 
 - `npm run dev` — Start the Wrangler development server
 - `npm run local` — Run the stdio MCP server locally
-- `npm run inspect` — Launch the MCP inspector
+- `npm run inspect` — Launch MCP Inspector v2 (requires Node.js ^22.23.4, ^24.22.1, or >=26.12.1)
 - `npm run test` — Run Vitest
 - `npm run format` / `npm run lint:fix` — Biome format and lint
 - `npm run type-check` — TypeScript check

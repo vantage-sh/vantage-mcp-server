@@ -1,6 +1,10 @@
 import { join } from "node:path";
-import { discoverAuthorizationServerMetadata, refreshAuthorization } from "@modelcontextprotocol/sdk/client/auth.js";
-import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import {
+  discoverAuthorizationServerMetadata,
+  type OAuthClientInformationMixed,
+  type OAuthTokens,
+  refreshAuthorization,
+} from "@modelcontextprotocol/client";
 import { smoke } from "./mcp-client";
 import { argumentsFor, fatal, privateJson, Report, readRun, savePrivate, timeout } from "./support";
 

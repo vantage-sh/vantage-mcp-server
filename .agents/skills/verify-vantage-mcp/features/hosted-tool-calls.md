@@ -26,7 +26,7 @@ An authenticated client lists the server's tools and calls them over Streamable 
 
 ## Stateless HTTP
 
-Staging and production enable `MCP_STATELESS_ENABLED`. To roll back an environment, remove the flag and redeploy with the existing McpAgent binding. For a local run, set `VERIFY_WORKER_VARS="MCP_STATELESS_ENABLED:true"` before launch. Leave it unset to exercise the default McpAgent handler. Run the read-only checks on `/mcp` with an SDK v1 client and an SDK v2 client pinned to `2026-07-28`. Confirm neither receives an `Mcp-Session-Id`, each sees only its own credentials and permitted tools, and `/sse` stays retired. When switching staging from main, repeat an existing OAuth client's read without clearing its session first.
+All environments serve stateless HTTP. Run the read-only checks on `/mcp` with SDK v2 clients using legacy negotiation (`2025-11-25`) and pinned `2026-07-28`. Confirm neither receives an `Mcp-Session-Id`, each sees only its own credentials and permitted tools, and `/sse` stays retired. When switching staging from main, repeat an existing OAuth client's read without clearing its session first.
 
 Check AI Usage with both clients. With `scout_tokenomics_api` enabled, confirm all seven AI Usage tools appear and call `list-ai-usage-filters` with `{}`. With the flag disabled, confirm none appear and the same direct call returns MCP error `-32602` without reaching `/v2/ai_usage/filters`. Check that `get-myself` makes no AI Usage request.
 
@@ -71,7 +71,7 @@ For cost metric sorting, call both cost tools with identical dates and groupings
 - Cost metric sorting requires [Core PR #25418](https://github.com/vantage-sh/core/pull/25418) to be deployed first. A forwarding unit test alone does not verify the deployed API's ranking.
 - Only point mutations at a local Core you can reset. Token mode calls whichever Core `VERIFY_API_HOST` names.
 - Folder deletion requires local Core's Temporal server and worker. If reads and creation work but delete returns 500, check Core's log for `GRPC::Unavailable` at `127.0.0.1:7233`. Bring up the local dependency before retrying; capture the original error, confirm `get-folder` reports not found, and let `ObjectDestroyWorkflow` complete before stopping any temporary worker. Stop only services started for this run.
-- The owner check runs on every Durable Object session start. A failed `/v2/me` hides the Access Policy tools rather than erroring, so their absence alone does not prove Core rejected the token.
+- The owner check runs on tool listings and direct Access Policy calls. A failed `/v2/me` hides the Access Policy tools rather than erroring, so their absence alone does not prove Core rejected the token.
 - The Inspector CLI does not print server notifications. Use the SDK smoke helper or the Inspector UI to observe them.
 - An empty Authorization header sent over local HTTP can be removed before the router receives the request. On the local Worker tested at `7c252e3`, curl sent `Authorization:` but a debugger observation at the router showed `headers.has("Authorization") === false`. Report this separately from nonempty invalid-header rejection; the in-memory empty-header unit test does not prove that the wire header survives the runtime.
 - Tool counts change whenever tools are added. Assert on specific names, not on a count.

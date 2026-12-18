@@ -9,7 +9,7 @@ import { AI_USAGE_TOOL_NAMES, hideAIUsageToolsWhenDisabled } from "../tools/ai-u
 import { setupRegisteredTools, type ToolCallContext } from "../tools/structure/registerTool";
 import "../tools";
 
-export type McpApiHandler = {
+type McpApiHandler = {
   fetch(request: Request, env: AppEnv, ctx: ExecutionContext): Response | Promise<Response>;
 };
 
@@ -87,12 +87,3 @@ export const statelessMcpHandler: McpApiHandler = {
     return response;
   },
 };
-
-/** Serves /mcp statelessly only when explicitly enabled. */
-export function withStatelessMcp(legacy: McpApiHandler): McpApiHandler {
-  return {
-    fetch(request, env, ctx) {
-      return (env.MCP_STATELESS_ENABLED === "true" ? statelessMcpHandler : legacy).fetch(request, env, ctx);
-    },
-  };
-}

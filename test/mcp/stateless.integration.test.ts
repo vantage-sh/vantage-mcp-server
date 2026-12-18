@@ -1,7 +1,5 @@
 import OAuthProvider, { getOAuthApi, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { Client as LegacyClient } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport as LegacyTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
@@ -14,7 +12,7 @@ import { resolveVantageToken } from "../../src/auth/external-token";
 import { createAuthRouter } from "../../src/auth/request-router";
 import type { AppEnv } from "../../src/env";
 import { logger } from "../../src/logger";
-import { statelessMcpHandler, withStatelessMcp } from "../../src/mcp/stateless";
+import { statelessMcpHandler } from "../../src/mcp/stateless";
 import { AI_USAGE_TOOL_NAMES } from "../../src/tools/ai-usage/gating";
 
 afterEach(() => {
@@ -107,20 +105,7 @@ function authFixture() {
   return { env, provider, issueToken };
 }
 
-it("keeps stateless routing off by default", async () => {
-  const legacy = { fetch: vi.fn(async () => new Response("legacy")) };
-  const handler = withStatelessMcp(legacy);
-  const request = () => new Request("https://mcp.example/mcp", { method: "POST", body: "{}" });
-  for (const env of [{}, { MCP_STATELESS_ENABLED: "false" }]) {
-    expect(await (await handler.fetch(request(), env as AppEnv, executionContext())).text()).toBe("legacy");
-  }
-  expect(legacy.fetch).toHaveBeenCalledTimes(2);
-  const stateless = await handler.fetch(request(), { MCP_STATELESS_ENABLED: "true" } as AppEnv, executionContext());
-  expect(stateless.status).toBe(401);
-  expect(legacy.fetch).toHaveBeenCalledTimes(2);
-});
-
-it.each(["v1", "v2"])(
+it.each(["2025-11-25", "2026-07-28"])(
   "serves %s HTTP clients through real OAuth verification without Durable Objects or session IDs",
   async (version) => {
     const attribution = vi.spyOn(logger, "withTags");
@@ -162,23 +147,25 @@ it.each(["v1", "v2"])(
         modernResults.push(await response.clone().json());
       return response;
     };
-    const owner =
-      version === "v1"
-        ? new LegacyClient({ name: "owner", version: "1" })
-        : new Client({ name: "owner", version: "1" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
-    const member =
-      version === "v1"
-        ? new LegacyClient({ name: "member", version: "1" })
-        : new Client({ name: "member", version: "1" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
-    const makeTransport = (token: string) => {
-      const options = { fetch: httpFetch, requestInit: { headers: { Authorization: `Bearer ${token}` } } };
-      return version === "v1"
-        ? new LegacyTransport(new URL("https://mcp.example/mcp"), options)
-        : new StreamableHTTPClientTransport(new URL("https://mcp.example/mcp"), options);
-    };
+    const makeClient = (name: string) =>
+      new Client(
+        { name, version: "1" },
+        {
+          versionNegotiation: { mode: version === "2025-11-25" ? "legacy" : { pin: version } },
+        }
+      );
+    const owner = makeClient("owner");
+    const member = makeClient("member");
+    const makeTransport = (token: string) =>
+      new StreamableHTTPClientTransport(new URL("https://mcp.example/mcp"), {
+        fetch: httpFetch,
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      });
     try {
       await owner.connect(makeTransport(ownerToken));
       await member.connect(makeTransport(memberToken));
+      expect(owner.getNegotiatedProtocolVersion()).toBe(version);
+      expect(member.getNegotiatedProtocolVersion()).toBe(version);
       expect(attribution).toHaveBeenCalledWith(
         expect.objectContaining({ mcp_client_name: "owner", mcp_client_version: "1", mcp_transport: "streamable-http" })
       );
@@ -233,7 +220,7 @@ it.each(["v1", "v2"])(
       expect(takeCorePaths()).toEqual(["/v2/ai_usage_reports"]);
       await expect(member.callTool(filters)).resolves.toMatchObject({ isError: false });
       expect(takeCorePaths()).toEqual(["/v2/ai_usage_reports", "/v2/ai_usage/filters"]);
-      if (version === "v2") {
+      if (version === "2026-07-28") {
         expect(
           requests.some(
             (headers) => headers.get("mcp-method") === "tools/call" && headers.get("mcp-name") === "get-myself"
