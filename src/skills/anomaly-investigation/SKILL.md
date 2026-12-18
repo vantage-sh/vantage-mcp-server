@@ -1,12 +1,12 @@
 ---
 name: anomaly-investigation
 description: Finds and investigates cost anomaly alerts to explain why cloud costs spiked. Use when a user asks about cost anomalies or a cost spike, shares an anomaly alert token, or wants the anomalies in a Cost Report investigated. Load it before calling list-anomalies or get-anomaly.
-tools: [list-anomalies, get-anomaly, get-cost-report, query-costs, list-costs, get-provider-resource]
+tools: [list-anomalies, get-anomaly, get-cost-report, query-costs, list-costs, get-provider-resource, list-cost-reports]
 ---
 
 # Skill: Anomaly Investigation
 
-Every step is read-only. Do not change an alert's status unless the user asks.
+Keep the investigation read-only. Leave alert status and feedback unchanged.
 
 ## Step 1: Fetch the Anomaly
 
@@ -16,9 +16,11 @@ If the user gave an anomaly alert token, call `get-anomaly`.
 get-anomaly({ anomaly_alert_token: "<token>" })
 ```
 
-Otherwise call `list-anomalies`, with `cost_report_token` if they named a report. Its `start_date` and `end_date` filter on the day of the spike, so for "yesterday" set both to yesterday's date. Alerts are often recorded one to three days after the spike, so an empty result can mean that recent costs have not been checked yet; say so.
+Otherwise, call `list-anomalies`. Pass `cost_report_token` when the user names a report. If they gave only its title, find it with `list-cost-reports({ q: "<title>" })` and clarify ambiguous matches.
 
-If the user only wants to see the anomalies, list them and stop. To investigate one, choose the alert that fits the request, or the `active` alert with the largest increase over `seven_day_average`, and say which one you chose. Each listed alert has the same fields as `get-anomaly`, so you do not need to fetch it again.
+- `start_date` and `end_date` are inclusive and filter on the day costs spiked. For “yesterday”, set both to yesterday's date. If no alerts match, explain that Vantage can record an alert several days after the spike.
+- Follow `pagination.nextPage` while `pagination.hasNextPage` is true before comparing alerts. If the user only wants a list, summarize the matches and stop.
+- For an investigation, choose the requested alert. By default, pick the `active` alert with the largest `amount - seven_day_average` and explain the choice. If none qualify, say so. Listed alerts already contain the fields below.
 
 | Field                             | Description                                                                         |
 | --------------------------------- | ----------------------------------------------------------------------------------- |
@@ -27,13 +29,13 @@ If the user only wants to see the anomalies, list them and stop. To investigate 
 | `previous_amount`                 | Cost on the day before the spike                                                    |
 | `seven_day_average`               | Average daily cost over the seven days before the spike (baseline)                  |
 | `created_at`                      | When Vantage recorded the alert, often a day or more after the spike                |
-| `alerted_at`                      | When a Slack or email notification was processed, not when costs spiked. Often null |
+| `alerted_at`                      | When a Slack or email notification was processed. Often null                        |
 | `status`                          | `active`, `archived` or `ignored`. Alerts are archived automatically after a week   |
 | `resources`                       | Names of resources attributed to the anomaly (may be empty)                         |
 | `resource_tokens`                 | Tokens for those resources. Can be empty even when `resources` is not               |
 | `cost_report_token`               | The Cost Report this anomaly belongs to                                             |
 
-The response does not include the day of the spike. Neither `created_at` nor `alerted_at` is that day; Step 3 finds it.
+The response omits the spike date. A single-day search establishes it for matching alerts. Otherwise, use Step 3 to find it.
 
 ## Step 2: Gather Context (run in parallel)
 
@@ -43,7 +45,7 @@ Call `get-cost-report` with the anomaly's `cost_report_token`. Note its `title`,
 get-cost-report({ cost_report_token: "<cost_report_token>" })
 ```
 
-For each entry in `resource_tokens`, call `get-provider-resource`. If there are only `resources` names, report the names and do not look them up.
+For each entry in `resource_tokens`, call `get-provider-resource`. If only names are available, report those. Resource costs cover a separate period, so use the daily series below to measure the spike. If a resource is unavailable, say so and continue with the report.
 
 ```
 get-provider-resource({ resource_token: "<prvdr_rsrc_...>", include_cost: true })
@@ -51,7 +53,7 @@ get-provider-resource({ resource_token: "<prvdr_rsrc_...>", include_cost: true }
 
 ## Step 3: Get the Daily Trend and Find the Spike
 
-Call `query-costs` for the anomaly's series only, within the report's scope.
+Use `list-costs` directly for reports with nonempty `saved_filter_tokens` and for Segment Reports (the field is absent). A workspace query can miss those filters. For other reports, use `query-costs` to fetch just the affected series.
 
 ```
 query-costs({
@@ -67,11 +69,9 @@ query-costs({
 
 - Leave out the report filter if it is null, and the category condition if `category` is null.
 - Copy the report's `include_credits`, `include_refunds`, `include_discounts`, `include_tax`, `amortize` and `unallocated` settings to the matching `settings_*` arguments. Skip null values. Otherwise the workspace defaults apply and the amounts may not match.
-- While `pagination.hasNextPage` is true, repeat the call with `page` set to `pagination.nextPage`.
+- Read all pages of this query using `pagination.nextPage`.
 
-**The day of the spike is the day whose total equals `amount`.** Check that the day before equals `previous_amount`. If no day matches, widen `start_date` to six months before `created_at` once.
-
-**Use `list-costs` instead** if there is still no match, if `saved_filter_tokens` is not empty, or if the report is a Segment Report (it has no `saved_filter_tokens` field). It applies the report's full scope but cannot filter to one series, so it returns many more rows.
+**Report-scoped alternative.** Use this for saved filters, Segment Reports, or when the workspace query cannot reproduce the alert. Use the same date range as above.
 
 ```
 list-costs({
@@ -86,28 +86,30 @@ list-costs({
 })
 ```
 
-Keep only the rows for the anomaly's provider, service and category, and add up rows that share a date. Request pages one at a time and stop once you have passed that series.
+Amount sorting keeps each grouping together, but a grouping can span pages. Follow `pagination.nextPage` until the whole series is collected. If `category` is null, omit `cost_category` from the groupings so the service stays together.
 
-If nothing matches `amount` there either, the costs may have been revised since the alert. Say that you could not confirm the day of the spike. Do not present `created_at` or `alerted_at` as that day.
+For either tool, keep the matching provider, service and (if present) category. Sum the rows for each date. Match `amount` and the previous day's `previous_amount` together, comparing numbers in the same currency. If the user supplied a date range, include it and the day before. Otherwise widen a narrow query once if needed. If a report has too many pages or you hit a rate limit, say which dates and groups you could verify.
+
+If several dates fit, check a candidate with `list-anomalies` scoped to the report, using that date as both bounds. Confirm the same alert token appears. If the date remains uncertain or the costs have changed, explain the discrepancy. Never infer the spike date from the recording or notification timestamp.
 
 ## Step 4: Find What Drove It
 
-Skip this step for Segment Reports. Otherwise repeat the call that worked in Step 3 for the day before the spike and the day of the spike, with:
+Skip this step for Segment Reports or if the spike date is unknown. Otherwise repeat the call that worked in Step 3 for the day before the spike and the day of the spike. Use these groupings.
 
 ```
 groupings: ["account_id", "region", "cost_subcategory"]
 ```
 
-If that was `list-costs`, put `"service"` and `"cost_category"` first in the groupings so you can pick out the series.
+If that was `list-costs`, also group by `provider`, `service` and `cost_category` to isolate the series. Check every page for these two days because different accounts can rank far apart.
 
-Compare the two days and find the rows that account for most of the increase. Do not group by `resource_id`; it can return thousands of rows.
+Compare the two days and find the rows that account for most of the increase. Avoid grouping by `resource_id` because it can return thousands of rows.
 
 ## Step 5: Present the Findings
 
-Include all five parts:
+Answer the user’s question first. For a full investigation, include the following details.
 
-1. **What happened** — The provider, service, category and day of the spike, with `amount` compared to `previous_amount` and `seven_day_average` (include percentage changes).
+1. **What happened** — The provider, service, category and confirmed spike date, with `amount` compared to `previous_amount` and `seven_day_average`. Give percentage changes only for nonzero baselines.
 2. **Cost trend** — Daily costs from before the spike to the latest day, and whether costs have returned to the baseline. Today and yesterday may be incomplete, so do not treat a drop on those days as a recovery.
-3. **What drove it** — The accounts, regions and subcategories behind the increase, plus any attributed resources with relevant metadata. Separate what the data shows from what you infer. Cost data shows where spending rose, not why someone used more.
+3. **What drove it** — The accounts, regions and subcategories behind the increase, plus any attributed resources with relevant metadata. Distinguish measured changes in spending from hypotheses about their cause.
 4. **Report context** — The Cost Report's title and filter, so the user knows what scope the anomaly was detected in.
-5. **Console links** — Link to the anomaly and to the Cost Report with `https://console.vantage.sh/go/{token}`. If the user works in a different Vantage console host, use that host instead.
+5. **Console links** — Link to the anomaly and to the Cost Report with `https://console.vantage.sh/go/{token}`. Use another Vantage console host only when established by the user or the connected environment.

@@ -33,6 +33,7 @@ export async function verifySkillCatalog(client: Client) {
           "query-costs",
           "list-costs",
           "get-provider-resource",
+          "list-cost-reports",
         ],
       },
       resources: [file],

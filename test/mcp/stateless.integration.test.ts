@@ -458,6 +458,7 @@ it.each(["2025-11-25", "2026-07-28"])(
       expect(core).not.toHaveBeenCalled();
 
       for (const call of [
+        { name: "list-cost-reports", arguments: { q: "Engineering" } },
         { name: "list-anomalies", arguments: { cost_report_token: "rprt_123" } },
         { name: "get-anomaly", arguments: { anomaly_alert_token: "anmly_alrt_123" } },
         { name: "get-provider-resource", arguments: { resource_token: "prvdr_rsrc_123", include_cost: true } },
@@ -501,6 +502,7 @@ it.each(["2025-11-25", "2026-07-28"])(
           new Headers(init.headers).get("authorization"),
         ])
       ).toEqual([
+        ["/v2/cost_reports", "GET", "Bearer member"],
         ["/v2/anomaly_alerts", "GET", "Bearer member"],
         ["/v2/anomaly_alerts/anmly_alrt_123", "GET", "Bearer member"],
         ["/v2/resources/prvdr_rsrc_123", "GET", "Bearer member"],
