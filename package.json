@@ -28,7 +28,6 @@
     "@modelcontextprotocol/server": "2.6.0",
     "@sentry/cloudflare": "10.30.0",
     "@vantage-sh/vantage-client": "2.46.0",
-    "axios": "1.20.0",
     "hono": "4.13.27",
     "jose": "^6.3.1",
     "oauth4webapi": "^3.8.9",

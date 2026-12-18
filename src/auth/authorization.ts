@@ -1,5 +1,4 @@
 import { AuthorizationError, type AuthRequest, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import axios from "axios";
 import type { Context } from "hono";
 import { getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
@@ -185,24 +184,18 @@ export async function confirmConsent(c: Context<{ Bindings: AppEnv & { OAUTH_PRO
 }
 
 async function getSSOLoginUrl(ssoEmail: string, env: AppEnv): Promise<string> {
-  const requestOptions = {
-    url: `${env.VANTAGE_API_HOST}/internal/email_identity_provider`,
-    method: "GET",
-    params: {
-      email: ssoEmail,
-      callback_url: env.SELF_CALLBACK_URL,
-      scope: env.AUTH0_SCOPE,
-    },
-  };
+  const url = new URL("/internal/email_identity_provider", env.VANTAGE_API_HOST);
+  url.searchParams.set("email", ssoEmail);
+  url.searchParams.set("callback_url", env.SELF_CALLBACK_URL);
+  url.searchParams.set("scope", env.AUTH0_SCOPE);
 
-  const apiResult = await axios(requestOptions);
-
-  if (apiResult.status !== 200) {
-    throw new Error(`Failed to get Auth0 connection for ${ssoEmail}: ${apiResult.statusText}`);
+  const response = await fetch(url);
+  if (response.status !== 200) {
+    throw new Error(`Failed to get Auth0 connection: HTTP ${response.status}`);
   }
-  const location = apiResult.data?.location;
-  if (!location) {
-    throw new Error(`No location found in Auth0 connection response for ${ssoEmail}`);
+  const body = await response.json<{ location?: unknown }>();
+  if (typeof body?.location !== "string" || !body.location) {
+    throw new Error("No location found in Auth0 connection response");
   }
-  return location;
+  return body.location;
 }
