@@ -14,6 +14,7 @@ import type { AppEnv } from "../../src/env";
 import { logger } from "../../src/logger";
 import { statelessMcpHandler } from "../../src/mcp/stateless";
 import { AI_USAGE_TOOL_NAMES } from "../../src/tools/ai-usage/gating";
+import { skillCapabilities, verifySkillCatalog } from "./skills";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -204,8 +205,9 @@ it.each(["2025-11-25", "2026-07-28"])(
         )
       ).toBe(false);
       const resources = await member.listResources();
-      expect(resources.resources.length).toBeGreaterThan(0);
-      expect(await member.readResource({ uri: resources.resources[0].uri })).toMatchObject({
+      const vql = resources.resources.find((resource) => resource.uri.startsWith("file://vantage/vql/"));
+      expect(vql).toBeDefined();
+      expect(await member.readResource({ uri: vql!.uri })).toMatchObject({
         contents: [{ mimeType: "text/markdown" }],
       });
       // The two get-myself calls and resource reads need no extra checks.
@@ -404,3 +406,81 @@ it("keeps other paths unavailable even with the development token override", asy
   );
   expect(response.status).toBe(404);
 });
+
+it.each(["2025-11-25", "2026-07-28"])(
+  "serves static skills behind OAuth without Core or sessions (%s)",
+  async (version) => {
+    const { provider, env, issueToken } = authFixture();
+    const token = await issueToken("member");
+    const core = vi.fn(async (_input: unknown, _init: RequestInit) =>
+      Response.json({ errors: ["Access denied"] }, { status: 403 })
+    );
+    vi.stubGlobal("fetch", core);
+    const client = new Client(
+      { name: "skill-test", version: "1" },
+      {
+        capabilities: skillCapabilities,
+        versionNegotiation: { mode: version === "2025-11-25" ? "legacy" : { pin: version } },
+      }
+    );
+    const checked = new Set<string>();
+    const transport = new StreamableHTTPClientTransport(new URL("https://mcp.example/mcp"), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        expect(request.headers.has("mcp-session-id")).toBe(false);
+        const { method } = (await request.clone().json()) as { method: string };
+        // Replay each successful request shape without credentials, including direct reads.
+        if (
+          ["skills/list", "skills/get", "resources/read", "resources/directory/read"].includes(method) &&
+          !checked.has(method)
+        ) {
+          const anonymous = request.clone();
+          anonymous.headers.delete("authorization");
+          expect((await provider.fetch(anonymous, env, executionContext())).status).toBe(401);
+          checked.add(method);
+        }
+        const response = await provider.fetch(request, env, executionContext());
+        expect(response.headers.has("mcp-session-id")).toBe(false);
+        if (method === "skills/list" && version === "2026-07-28") {
+          expect(await response.clone().json()).toMatchObject({
+            result: { resultType: "complete", ttlMs: 0, cacheScope: "private" },
+          });
+        }
+        return response;
+      },
+    });
+    try {
+      await client.connect(transport);
+      expect(client.getNegotiatedProtocolVersion()).toBe(version);
+      await verifySkillCatalog(client);
+      expect(checked.size).toBe(4);
+      expect(core).not.toHaveBeenCalled();
+
+      for (const call of [
+        {
+          name: "list-anomalies",
+          arguments: { cost_report_token: "rprt_123", start_date: "2026-10-01", end_date: "2026-10-31" },
+        },
+        { name: "get-anomaly", arguments: { anomaly_alert_token: "anmly_alrt_123" } },
+      ]) {
+        expect(await client.callTool(call)).toMatchObject({
+          isError: true,
+          content: [{ type: "text", text: expect.stringContaining("Access denied") }],
+        });
+      }
+      expect(
+        core.mock.calls.map(([url, init]) => [
+          new URL(String(url)).pathname,
+          init.method,
+          new Headers(init.headers).get("authorization"),
+        ])
+      ).toEqual([
+        ["/v2/anomaly_alerts", "GET", "Bearer member"],
+        ["/v2/anomaly_alerts/anmly_alrt_123", "GET", "Bearer member"],
+      ]);
+    } finally {
+      await client.close();
+    }
+  }
+);

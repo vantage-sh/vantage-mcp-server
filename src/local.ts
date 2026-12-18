@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { getSkillCatalog } from "./mcp/skills";
 import setupRegisteredResources from "./resources";
 import { callApi, serverMeta } from "./shared";
 import { hideAccessPolicyToolsFromNonOwners } from "./tools/access-policies/gating";
@@ -26,7 +27,7 @@ function main() {
   };
 
   serveStdio(async () => {
-    const server = new McpServer(serverMeta);
+    const server = new McpServer(serverMeta, { extensions: [await getSkillCatalog()] });
     const tools = setupRegisteredTools(server, () => ctx);
     setupRegisteredResources(server);
     await Promise.all([hideAccessPolicyToolsFromNonOwners(tools, ctx), hideAIUsageToolsWhenDisabled(tools, ctx)]);

@@ -8,6 +8,7 @@ import { ACCESS_POLICY_TOOL_NAMES, hideAccessPolicyToolsFromNonOwners } from "..
 import { AI_USAGE_TOOL_NAMES, hideAIUsageToolsWhenDisabled } from "../tools/ai-usage/gating";
 import { setupRegisteredTools, type ToolCallContext } from "../tools/structure/registerTool";
 import "../tools";
+import { getSkillCatalog } from "./skills";
 
 type McpApiHandler = {
   fetch(request: Request, env: AppEnv, ctx: ExecutionContext): Response | Promise<Response>;
@@ -55,7 +56,7 @@ export const statelessMcpHandler: McpApiHandler = {
     let initializedServer: McpServer | undefined;
     const handler = createMcpHandler(
       async () => {
-        const server = new McpServer(serverMeta);
+        const server = new McpServer(serverMeta, { extensions: [await getSkillCatalog()] });
         const method = (parsedBody as JsonRpcMessage | null)?.method;
         if (method === "initialize" || method === "server/discover") initializedServer = server;
         const context: ToolCallContext = {

@@ -6,14 +6,15 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { buildSync } from "esbuild";
 import { expect, it } from "vitest";
+import { skillCapabilities, verifySkillCatalog } from "./skills";
 
 it.each([
-  { version: "2025-11-25", owner: false },
-  { version: "2026-07-28", owner: false },
-  { version: "2026-07-28", owner: true },
+  { version: "2025-11-25", owner: false, skills: true },
+  { version: "2026-07-28", owner: false, skills: true },
+  { version: "2026-07-28", owner: true, skills: false },
 ])(
   "serves the bundled SDK v2 stdio server to a $version client (owner=$owner)",
-  async ({ version, owner }) => {
+  async ({ version, owner, skills }) => {
     const requests: { path: string; authorization: string | undefined }[] = [];
     const api = createServer((req, res) => {
       requests.push({ path: req.url!, authorization: req.headers.authorization });
@@ -28,6 +29,7 @@ it.each([
     const client = new Client(
       { name: "stdio-test", version: "1" },
       {
+        capabilities: skills ? skillCapabilities : {},
         versionNegotiation: { mode: version === "2025-11-25" ? "legacy" : { pin: version } },
       }
     );
@@ -46,8 +48,22 @@ it.each([
         stderr: "pipe" as const,
       };
       const transport = new StdioClientTransport(options);
+      let skillListResult: unknown;
+      transport.onmessage = (message) => {
+        if ("result" in message && "skills" in message.result) skillListResult = message.result;
+      };
       await client.connect(transport);
       expect(client.getNegotiatedProtocolVersion()).toBe(version);
+      if (skills) {
+        await verifySkillCatalog(client);
+        if (version === "2026-07-28") {
+          expect(skillListResult).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private" });
+        } else {
+          expect(skillListResult).toHaveProperty("skills");
+          expect(skillListResult).not.toHaveProperty("ttlMs");
+          expect(skillListResult).not.toHaveProperty("cacheScope");
+        }
+      }
       const catalog = await client.listTools();
       expect(catalog.tools.some((tool) => tool.name === "get-myself")).toBe(true);
       expect(catalog.tools.some((tool) => tool.name === "list-access-policies")).toBe(owner);
@@ -65,8 +81,9 @@ it.each([
       expect(requests.filter((r) => r.path === "/v2/ai_usage_reports?limit=1")).toHaveLength(startupProbes);
       expect(requests).toHaveLength(startupProbes * 2 + 1);
       const resources = await client.listResources();
-      expect(resources.resources.length).toBeGreaterThan(0);
-      const resource = await client.readResource({ uri: resources.resources[0].uri });
+      const vql = resources.resources.find((resource) => resource.uri.startsWith("file://vantage/vql/"));
+      expect(vql).toBeDefined();
+      const resource = await client.readResource({ uri: vql!.uri });
       expect(resource.contents[0].mimeType).toBe("text/markdown");
     } finally {
       await client.close();
