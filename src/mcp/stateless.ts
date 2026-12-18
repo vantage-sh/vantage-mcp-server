@@ -5,6 +5,7 @@ import type { AppEnv } from "../env";
 import setupRegisteredResources from "../resources";
 import { serverMeta } from "../shared";
 import { ACCESS_POLICY_TOOL_NAMES, hideAccessPolicyToolsFromNonOwners } from "../tools/access-policies/gating";
+import { AI_USAGE_TOOL_NAMES, hideAIUsageToolsWhenDisabled } from "../tools/ai-usage/gating";
 import { setupRegisteredTools, type ToolCallContext } from "../tools/structure/registerTool";
 import "../tools";
 
@@ -25,16 +26,16 @@ async function readJsonRpcBody(request: Request): Promise<unknown> {
 }
 
 /**
- * Only tool listings and Access Policy calls depend on account ownership.
- * Unparseable bodies are treated as needing the check so the gate fails closed.
+ * Listings need every check. Direct calls need only the check for the requested
+ * tool family. Check everything when the body can't be parsed.
  */
-function needsOwnerCheck(body: unknown): boolean {
+function needsToolCheck(body: unknown, toolNames: readonly string[]): boolean {
   if (body === undefined) return true;
   const messages = (Array.isArray(body) ? body : [body]) as JsonRpcMessage[];
   return messages.some(
     (message) =>
       message?.method === "tools/list" ||
-      (message?.method === "tools/call" && ACCESS_POLICY_TOOL_NAMES.includes(message.params?.name as string))
+      (message?.method === "tools/call" && toolNames.includes(message.params?.name as string))
   );
 }
 
@@ -49,7 +50,8 @@ export const statelessMcpHandler: McpApiHandler = {
     if (!headers) return new Response("Unauthorized", { status: 401 });
 
     const parsedBody = await readJsonRpcBody(request);
-    const checkOwner = needsOwnerCheck(parsedBody);
+    const checkOwner = needsToolCheck(parsedBody, ACCESS_POLICY_TOOL_NAMES);
+    const checkAIUsage = needsToolCheck(parsedBody, AI_USAGE_TOOL_NAMES);
     let initializedServer: McpServer | undefined;
     const handler = createMcpHandler(
       async () => {
@@ -68,7 +70,10 @@ export const statelessMcpHandler: McpApiHandler = {
         };
         const tools = setupRegisteredTools(server, () => context);
         setupRegisteredResources(server);
-        if (checkOwner) await hideAccessPolicyToolsFromNonOwners(tools, context);
+        await Promise.all([
+          checkOwner && hideAccessPolicyToolsFromNonOwners(tools, context),
+          checkAIUsage && hideAIUsageToolsWhenDisabled(tools, context),
+        ]);
         return server;
       },
       { legacy: "stateless" }
