@@ -6,7 +6,7 @@ Tools run their real handlers against a **mock account**: a small synthetic Vant
 
 ## Template
 
-No workflow case exists yet, so the first one also adds its [mock account](#mock-accounts).
+For a read-only example, see [anomaly investigation](../../../../evals/cases/workflows/anomaly-investigation.eval.ts) and its [mock account](../../../../evals/mocks/anomalies/account.ts). The template below illustrates a workflow that writes.
 
 ```ts
 // evals/cases/workflows/report-to-dashboard.eval.ts
