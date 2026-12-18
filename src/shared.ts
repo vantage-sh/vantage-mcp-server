@@ -1,17 +1,20 @@
+import type { AppEnv } from "./env";
+import { SERVER_VERSION } from "./tools/structure/constants";
+import { formatErrorsForTelemetry, tracer } from "./tracing";
 import type {
   Path,
   RequestBodyForPathAndMethod,
   ResponseBodyForPathAndMethod,
   SupportedMethods,
-} from "@vantage-sh/vantage-client";
-import type { AppEnv } from "./env";
-import { SERVER_VERSION } from "./tools/structure/constants";
-import { formatErrorsForTelemetry, tracer } from "./tracing";
+} from "./utils/vantage-api-types";
 
 export const serverMeta = {
   name: "Vantage Cloud Costs Helper",
   version: SERVER_VERSION,
 };
+
+/** Core only accepts Auth0 bearer tokens from requests whose User-Agent starts with "vantage-mcp-server". */
+export const vantageUserAgent = `vantage-mcp-server/${serverMeta.version}`;
 
 export async function callApi<
   P extends Path,
@@ -24,9 +27,10 @@ export async function callApi<
   params: Request,
   method: M,
   endpoint: P,
-  env?: AppEnv
+  env?: AppEnv,
+  signal?: AbortSignal
 ): Promise<{ data: Response; ok: true } | { errors: unknown[]; ok: false }> {
-  headers["User-Agent"] = `vantage-mcp-server/${serverMeta.version}`;
+  headers["User-Agent"] = vantageUserAgent;
 
   const url = new URL(endpoint, baseUrl);
 
@@ -45,6 +49,7 @@ export async function callApi<
     headers["Content-Type"] = "application/json";
   }
   const options = {
+    ...(signal ? { signal } : {}),
     method,
     headers,
     body: method !== "GET" ? JSON.stringify(params) : undefined,

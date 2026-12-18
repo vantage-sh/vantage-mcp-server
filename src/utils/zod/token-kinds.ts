@@ -14,6 +14,10 @@ export const TOKEN_KINDS = {
     prefix: "accss_plcy",
     label: "Access Policy",
   },
+  ai_usage_report: {
+    prefix: "ai_usg_rprt",
+    label: "AI Usage Report",
+  },
   annotation: {
     prefix: "issue",
     label: "Annotation",
@@ -65,6 +69,10 @@ export const TOKEN_KINDS = {
   cost_report: {
     prefix: "rprt",
     label: "Cost Report",
+  },
+  custom_calculation: {
+    prefix: "cstm_clcltn",
+    label: "Custom Calculation",
   },
   dashboard: {
     prefix: "dshbrd",

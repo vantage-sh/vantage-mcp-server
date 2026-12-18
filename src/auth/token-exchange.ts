@@ -1,6 +1,5 @@
 import {
   OAuthError,
-  type OAuthHelpers,
   type TokenExchangeCallbackOptions,
   type TokenExchangeCallbackResult,
 } from "@cloudflare/workers-oauth-provider";
@@ -14,9 +13,7 @@ import { getOidcConfig } from "./oidc";
  * This function handles the token exchange callback for the CloudflareOAuth Provider and allows us to then interact with the Upstream IdP (your Auth0 tenant)
  */
 export async function tokenExchangeCallback(
-  options: TokenExchangeCallbackOptions,
-  auth0Env: Pick<AppEnv, "AUTH0_CLIENT_ID" | "AUTH0_CLIENT_SECRET" | "AUTH0_DOMAIN">,
-  getOAuthHelpers: () => Pick<OAuthHelpers, "revokeGrant">
+  options: TokenExchangeCallbackOptions<Pick<AppEnv, "AUTH0_CLIENT_ID" | "AUTH0_CLIENT_SECRET" | "AUTH0_DOMAIN">>
 ): Promise<TokenExchangeCallbackResult | undefined> {
   // During the Authorization Code Exchange, we want to make sure that the Access Token issued
   // by the MCP Server has the same TTL as the one issued by Auth0.
@@ -30,9 +27,10 @@ export async function tokenExchangeCallback(
   }
 
   if (options.grantType === "refresh_token") {
+    // The provider revokes this grant when the callback throws invalid_grant.
+    const auth0Env = options.env;
     const auth0RefreshToken = options.props.tokenSet.refreshToken;
     if (!auth0RefreshToken) {
-      await getOAuthHelpers().revokeGrant(options.grantId, options.userId);
       throw new OAuthError("invalid_grant", { description: "Reauthorization is required" });
     }
 
@@ -48,7 +46,6 @@ export async function tokenExchangeCallback(
       refreshTokenResponse = await oauth.processRefreshTokenResponse(as, client, response);
     } catch (error) {
       if (error instanceof oauth.ResponseBodyError && error.error === "invalid_grant") {
-        await getOAuthHelpers().revokeGrant(options.grantId, options.userId);
         throw new OAuthError("invalid_grant", { description: "Reauthorization is required" });
       }
 

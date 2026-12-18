@@ -1,9 +1,10 @@
-import { html, raw } from "hono/html";
+import { html } from "hono/html";
 
 /**
  * Renders the consent screen HTML
  */
 export function renderConsentScreen({
+  clientId,
   clientName,
   // clientLogo, // TODO: Implement logo display
   // clientUri, // TODO: Implement client URI display
@@ -12,11 +13,10 @@ export function renderConsentScreen({
   isRecognisedClient,
   isLoopbackRedirect,
   claimsKnownClient,
-  requestedScopes,
   transactionState,
   consentToken,
-  sseMigrationUrl,
 }: {
+  clientId?: string;
   clientName: string;
   clientLogo: string;
   clientUri: string;
@@ -25,11 +25,16 @@ export function renderConsentScreen({
   isRecognisedClient: boolean;
   isLoopbackRedirect: boolean;
   claimsKnownClient: boolean;
-  requestedScopes: string[];
   transactionState: string;
   consentToken: string;
-  sseMigrationUrl?: string;
 }) {
+  let clientDomain: string | undefined;
+  try {
+    const url = new URL(clientId || "");
+    if (url.protocol === "https:") clientDomain = url.host;
+  } catch {
+    // Dynamically registered clients have opaque IDs.
+  }
   return html`
     <!doctype html>
     <html lang="en">
@@ -262,6 +267,8 @@ export function renderConsentScreen({
               permissions before proceeding.
             </p>
 
+            ${clientDomain ? html`<p class="description">Client ID domain: <strong>${clientDomain}</strong></p>` : ""}
+
             ${
               isRecognisedClient
                 ? ""
@@ -292,36 +299,21 @@ export function renderConsentScreen({
                 </div>`
             }
 
-            ${
-              sseMigrationUrl
-                ? html`<div class="deprecation-notice" role="note">
-                  <strong>Update your Vantage MCP connection</strong>
-                  <p>
-                    This client is connecting through the deprecated legacy SSE endpoint.
-                    Update your MCP client configuration to use <code>${sseMigrationUrl}</code>
-                    with Streamable HTTP. You can continue authorizing this connection during
-                    the 60-day migration window. The legacy SSE endpoint will be retired on November 30, 2026.
-                  </p>
-                </div>`
-                : ""
-            }
-
             <p class="description mb-8">
-              By clicking "Allow Access", you authorize
-              <strong>${clientName}</strong> to access the following resources:
+              Allowing access lets <strong>${clientName}</strong> use your Vantage
+              account through this MCP server:
             </p>
 
             <ul class="scope-list">
-              ${raw(
-                requestedScopes
-                  .map(
-                    (scope) => `
-              <li>${scope}</li>
-              `
-                  )
-                  .join("\n")
-              )}
+              <li>Read cloud cost, usage, and organization data you can access</li>
+              <li>Create, change, and delete Vantage resources, where your account allows it</li>
             </ul>
+
+            <p class="description">
+              You can remove MCP access later in Vantage under Settings, API Access
+              Tokens, MCP Server Token. That disconnects every MCP client you have
+              connected.
+            </p>
 
             <p class="description">
               If you did not initiate the request coming from

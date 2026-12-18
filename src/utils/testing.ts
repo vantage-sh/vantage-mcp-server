@@ -1,13 +1,13 @@
+import { describe, expect, it, test, vi } from "vitest";
+import z from "zod";
+import MCPUserError from "../tools/structure/MCPUserError";
+import { setupRegisteredTools, type ToolCallContext, type ToolProperties } from "../tools/structure/registerTool";
 import type {
   Path,
   RequestBodyForPathAndMethod,
   ResponseBodyForPathAndMethod,
   SupportedMethods,
-} from "@vantage-sh/vantage-client";
-import { describe, expect, it, test, vi } from "vitest";
-import z from "zod";
-import MCPUserError from "../tools/structure/MCPUserError";
-import { setupRegisteredTools, type ToolCallContext, type ToolProperties } from "../tools/structure/registerTool";
+} from "./vantage-api-types";
 
 export type ExtractValidators<T> = T extends ToolProperties<infer V, infer _> ? V : never;
 
@@ -193,8 +193,8 @@ export function testTool<Input extends z.ZodRawShape, Output extends z.ZodRawSha
     const toolRaw = toolHandler[1];
     expect(toolRaw.title).toBe(tool.title);
     expect(toolRaw.description).toBe(tool.description);
-    expect(toolRaw.inputSchema).toBe(tool.args);
-    expect(toolRaw.outputSchema).toBe(tool.outputSchema);
+    expect(toolRaw.inputSchema.shape).toEqual(tool.args);
+    expect(toolRaw.outputSchema?.shape).toEqual(tool.outputSchema);
     expect(toolRaw.annotations).toEqual({
       readOnlyHint: tool.annotations.readOnly,
       openWorldHint: tool.annotations.openWorld,

@@ -17,6 +17,7 @@ type Validators = ExtractValidators<typeof tool>;
 type OutputSchema = ExtractOutputSchema<typeof tool>;
 
 const undefineds = {
+  custom_calculation_tokens: undefined,
   title: undefined,
   groupings: undefined,
   filter: undefined,
@@ -73,6 +74,7 @@ const validInputArguments: InferValidators<Validators> = {
     aggregate_by: "cost" as const,
     show_previous_period: true,
     complete_period: true,
+    table_column_order: ["service", "provider", "costAmount"],
   },
   previous_period_start_date: "2023-01-01",
   previous_period_end_date: "2023-01-31",
@@ -88,12 +90,29 @@ const validInputArguments: InferValidators<Validators> = {
 
 const argumentSchemaTests: SchemaTestTableItem<Validators>[] = [
   {
+    name: "accepts dynamic tag and date column keys",
+    data: {
+      ...minimalValidInputArguments,
+      settings: { table_column_order: ["tag:environment", "date:2026-01-01", "costAmount"] },
+    },
+  },
+  {
+    name: "rejects non-string column keys",
+    data: { ...minimalValidInputArguments, settings: { table_column_order: [42 as never] } },
+    expectedIssues: ["Invalid input: expected string, received number"],
+  },
+  {
     name: "minimal valid arguments",
     data: minimalValidInputArguments,
   },
   {
     name: "all valid arguments",
     data: validInputArguments,
+  },
+  {
+    name: "rejects wrong calculation token kind",
+    data: { ...minimalValidInputArguments, custom_calculation_tokens: ["rprt_123"] },
+    expectedIssues: ["Must be a Custom Calculation token (cstm_clcltn_*)"],
   },
   {
     name: "empty title",
@@ -189,6 +208,68 @@ const successData: UpdateCostReportResponse = {
 };
 
 const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
+  ...[undefined, null, [], ["cstm_clcltn_123", "cstm_clcltn_456"]].map(
+    (tokens) =>
+      ({
+        name: `preserves calculation attachment input ${JSON.stringify(tokens)}`,
+        apiCallHandler: requestsInOrder([
+          {
+            endpoint: `/v2/cost_reports/${pathEncode("rprt_123")}`,
+            params: {
+              custom_calculation_tokens: tokens,
+              title: "Renamed",
+            },
+            method: "PUT",
+            result: { ok: true, data: successData },
+          },
+        ]),
+        handler: async ({ callExpectingSuccess }) => {
+          expect(
+            await callExpectingSuccess({
+              ...minimalValidInputArguments,
+              title: "Renamed",
+              custom_calculation_tokens: tokens,
+            })
+          ).toEqual(successData);
+        },
+      }) satisfies ExecutionTestTableItem<Validators, OutputSchema>
+  ),
+  {
+    name: "passes flag-off attachment error through",
+    apiCallHandler: requestsInOrder([
+      {
+        endpoint: `/v2/cost_reports/${pathEncode("rprt_123")}`,
+        params: { custom_calculation_tokens: [] },
+        method: "PUT",
+        result: { ok: false, errors: ["Custom Calculations are not enabled for this account."] },
+      },
+    ]),
+    handler: async ({ callExpectingMCPUserError }) => {
+      const err = await callExpectingMCPUserError({ ...minimalValidInputArguments, custom_calculation_tokens: [] });
+      expect(err.exception).toEqual({ errors: ["Custom Calculations are not enabled for this account."] });
+    },
+  },
+  ...[[], undefined].map(
+    (order): ExecutionTestTableItem<Validators, OutputSchema> => ({
+      name: order
+        ? "resets column order with an empty array"
+        : "preserves omitted column order in a partial settings update",
+      apiCallHandler: requestsInOrder([
+        {
+          endpoint: `/v2/cost_reports/${pathEncode("rprt_123")}`,
+          params: { settings: order ? { table_column_order: order } : { include_tax: false } },
+          method: "PUT",
+          result: { ok: true, data: successData },
+        },
+      ]),
+      handler: async ({ callExpectingSuccess }) => {
+        await callExpectingSuccess({
+          ...minimalValidInputArguments,
+          settings: order ? { table_column_order: order } : { include_tax: false },
+        });
+      },
+    })
+  ),
   {
     name: "successful call",
     apiCallHandler: requestsInOrder([
@@ -225,6 +306,7 @@ const executionTests: ExecutionTestTableItem<Validators, OutputSchema>[] = [
             aggregate_by: "cost",
             show_previous_period: true,
             complete_period: true,
+            table_column_order: ["service", "provider", "costAmount"],
           },
           previous_period_start_date: "2023-01-01",
           previous_period_end_date: "2023-01-31",

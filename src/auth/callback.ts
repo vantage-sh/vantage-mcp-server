@@ -1,8 +1,12 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { Context } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
+import { getSignedCookie, setCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
 import type { AppEnv } from "../env";
+import { logger } from "../logger";
+import { vantageUserAgent } from "../shared";
+import { tracer } from "../tracing";
+import { redirectWithOAuthError } from "./error-redirect";
 import { getOidcConfig } from "./oidc";
 import type { Auth0AuthRequest, UserProps } from "./types";
 
@@ -20,14 +24,22 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
     return c.text("Invalid state parameter", 400);
   }
 
-  // Parse the Auth0 auth request from the transaction-specific cookie
+  // Parse the Auth0 auth request from the transaction-specific cookie.
   const cookieName = `auth0_req_${stateParam}`;
-  const auth0AuthRequestCookie = getCookie(c, cookieName);
+  const auth0AuthRequestCookie = await getSignedCookie(c, c.env.AUTH0_CLIENT_SECRET, cookieName);
   if (!auth0AuthRequestCookie) {
     return c.text("Invalid transaction state or session expired", 400);
   }
 
-  const auth0AuthRequest = JSON.parse(atob(auth0AuthRequestCookie)) as Auth0AuthRequest;
+  let auth0AuthRequest: Auth0AuthRequest;
+  try {
+    auth0AuthRequest = JSON.parse(atob(auth0AuthRequestCookie)) as Auth0AuthRequest;
+  } catch {
+    return c.text("Invalid transaction state or session expired", 400);
+  }
+  if (auth0AuthRequest.transactionState !== stateParam) {
+    return c.text("Invalid transaction state or session expired", 400);
+  }
 
   // Clear the transaction cookie as it's no longer needed
   setCookie(c, cookieName, "", {
@@ -64,6 +76,14 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
     return c.text("Received invalid id_token from Auth0", 400);
   }
 
+  // Auth0 accepts anyone who can sign in, but Core only accepts the token for a Vantage user with an
+  // account and an MCP access token. Refuse here so the client never holds a grant every tool rejects.
+  const refusal = await checkCoreAccess(c.env, result.access_token);
+  if (refusal) {
+    logger.withTags({ oauth_core_access: refusal.reason }).warn("OAuth login rejected by Vantage API");
+    return redirectWithOAuthError(c, auth0AuthRequest.mcpAuthRequest, refusal.error, refusal.description);
+  }
+
   // Complete the authorization
   const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
     metadata: {
@@ -85,4 +105,67 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
   });
 
   return Response.redirect(redirectTo);
+}
+
+type CoreRefusal = {
+  reason: "denied" | "payment_required" | "unavailable";
+  error: "access_denied" | "temporarily_unavailable";
+  description: string;
+};
+
+const CORE_UNAVAILABLE: CoreRefusal = {
+  reason: "unavailable",
+  error: "temporarily_unavailable",
+  description: "The Vantage API is temporarily unavailable. Try connecting again shortly.",
+};
+
+// Error descriptions travel in the client's redirect URL, so they never name the signed-in person.
+async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<CoreRefusal | undefined> {
+  // Tools send VANTAGE_MCP_TOKEN instead of the Auth0 token when it is set, so Auth0 users need no Core access.
+  if (env.VANTAGE_MCP_TOKEN) return undefined;
+
+  let response: Response;
+  try {
+    response = await tracer.traceFetch(
+      fetch,
+      new URL("/v2/me", env.VANTAGE_API_HOST),
+      { headers: { Authorization: `Bearer ${accessToken}`, "User-Agent": vantageUserAgent } },
+      { env }
+    );
+  } catch {
+    return CORE_UNAVAILABLE;
+  }
+  if (response.ok) return undefined;
+
+  if (response.status === 402) {
+    const body = (await response.json().catch(() => undefined)) as
+      | { billing_action?: { message?: unknown; url?: unknown } }
+      | undefined;
+    const message = oauthDescriptionText(body?.billing_action?.message) || "This Vantage account needs an active plan.";
+    const url = oauthDescriptionText(body?.billing_action?.url);
+    return {
+      reason: "payment_required",
+      error: "access_denied",
+      description: `${message}${url ? ` Fix it at ${url}.` : ""} Then connect again.`,
+    };
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    const signup =
+      env.ENVIRONMENT === "production"
+        ? ` If you have no account, an agent can create one with your consent: see ${env.VANTAGE_CONSOLE_URL}/auth.md.`
+        : "";
+    return {
+      reason: "denied",
+      error: "access_denied",
+      description: `Vantage did not accept this login. If you have a Vantage account at ${env.VANTAGE_CONSOLE_URL}, connect again or ask an administrator for access.${signup}`,
+    };
+  }
+
+  return CORE_UNAVAILABLE;
+}
+
+/** RFC 6749 limits error_description to printable ASCII without '"' or '\'. */
+function oauthDescriptionText(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[^\x20-\x21\x23-\x5b\x5d-\x7e]/g, "").trim() : "";
 }

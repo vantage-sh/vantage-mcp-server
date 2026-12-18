@@ -1,14 +1,7 @@
-import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
-import type {
-  Path,
-  RequestBodyForPathAndMethod,
-  ResponseBodyForPathAndMethod,
-  SupportedMethods,
-} from "@vantage-sh/vantage-client";
-import type z from "zod";
+import type { McpServer } from "@modelcontextprotocol/server";
+import z from "zod";
 import type { AppEnv } from "../../env";
+import type { ToolHandle } from "../../mcp/registration";
 import {
   formatErrorsForTelemetry,
   TRACE_STATUS_MESSAGE_MAX_LENGTH,
@@ -16,6 +9,12 @@ import {
   truncateAttribute,
   type WaitUntil,
 } from "../../tracing";
+import type {
+  Path,
+  RequestBodyForPathAndMethod,
+  ResponseBodyForPathAndMethod,
+  SupportedMethods,
+} from "../../utils/vantage-api-types";
 import MCPUserError from "./MCPUserError";
 
 export type ToolCallContext = {
@@ -55,7 +54,7 @@ export type ToolProperties<Input extends z.ZodRawShape, Output extends z.ZodRawS
   >;
 };
 
-const toolSetups = new Map<string, (server: McpServer, generateContext: () => ToolCallContext) => RegisteredTool>();
+const toolSetups = new Map<string, (server: McpServer, generateContext: () => ToolCallContext) => ToolHandle>();
 
 export type ToolMetadata = Pick<
   ToolProperties<z.ZodRawShape, z.ZodRawShape | undefined>,
@@ -101,10 +100,9 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
         title: toolProps.title,
         description: toolProps.description,
 
-        // I don't like this, but it is handled by the higher level type system.
-        inputSchema: toolProps.args as any,
+        inputSchema: z.object(toolProps.args),
 
-        outputSchema: toolProps.outputSchema,
+        outputSchema: toolProps.outputSchema ? z.object(toolProps.outputSchema) : undefined,
         annotations: {
           readOnlyHint: toolProps.annotations.readOnly,
           openWorldHint: toolProps.annotations.openWorld,
@@ -112,10 +110,9 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
         },
       },
 
-      async (args: any, extra: RequestHandlerExtra<ServerRequest, ServerNotification>): Promise<any> => {
+      async (args, extra) => {
         const ctx = generateContext();
-        const rawHeaders = extra?.requestInfo?.headers as HeadersInit | undefined;
-        const headers = rawHeaders ? new Headers(rawHeaders) : undefined;
+        const headers = extra?.http?.req?.headers;
         const parent = tracer.extractTraceContext(headers);
         const source = headers?.get("x-trace-source") ?? undefined;
 
@@ -133,20 +130,14 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
           },
           async (span) => {
             try {
-              const res = await toolProps.execute(args, ctx);
+              // The SDK validates args against the registered Zod object before calling us.
+              const res = await toolProps.execute(args as Parameters<typeof toolProps.execute>[0], ctx);
 
-              if (toolProps.outputSchema) {
-                // Since there's an output schema, we should return structured content.
-                return {
-                  structuredContent: res,
-                };
-              }
-
-              // There's no output schema, so we should return text content.
               return {
+                ...(toolProps.outputSchema && { structuredContent: res }),
                 content: [
                   {
-                    type: "text",
+                    type: "text" as const,
                     text: JSON.stringify(res, null, 2),
                   },
                 ],
@@ -163,7 +154,7 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
                 return {
                   content: [
                     {
-                      type: "text",
+                      type: "text" as const,
                       text: JSON.stringify(e.exception, null, 2),
                     },
                   ],
@@ -194,8 +185,8 @@ export default function registerTool<Input extends z.ZodRawShape, Output extends
 export function setupRegisteredTools(
   server: McpServer,
   generateContext: () => ToolCallContext
-): Map<string, RegisteredTool> {
-  const registered = new Map<string, RegisteredTool>();
+): Map<string, ToolHandle> {
+  const registered = new Map<string, ToolHandle>();
   for (const [name, setup] of toolSetups) {
     registered.set(name, setup(server, generateContext));
   }

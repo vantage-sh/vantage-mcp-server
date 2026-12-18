@@ -88,7 +88,7 @@ cmd_launch() {
   umask 022
 
   local api_host="${VERIFY_API_HOST:-http://localhost:3000}"
-  # Space-separated NAME:value pairs, for example MCP_OAUTH_METADATA_ENABLED:true.
+  # Space-separated NAME:value pairs, for example OTEL_TRACES_SAMPLE_RATE:0.
   local extra_vars=() pair
   for pair in ${VERIFY_WORKER_VARS:-}; do
     case "$pair" in *:*) extra_vars+=(--var "$pair") ;; *) die "VERIFY_WORKER_VARS entry '$pair' is not NAME:value" ;; esac

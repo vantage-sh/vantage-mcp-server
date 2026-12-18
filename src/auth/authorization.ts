@@ -1,18 +1,17 @@
 import { AuthorizationError, type AuthRequest, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import axios from "axios";
 import type { Context } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
+import { getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
 import type { AppEnv } from "../env";
 import { logger } from "../logger";
-import { isLegacySseResource } from "../sse-deprecation";
 import {
   claimsUnrecognisedBrand,
   describeRedirectTarget,
   isLoopbackRedirect,
-  isRecognisedClient,
+  isRecognisedRedirect,
 } from "./client-policy";
 import { renderConsentScreen } from "./consent-screen";
+import { redirectWithOAuthError } from "./error-redirect";
 import { getOidcConfig } from "./oidc";
 import type { Auth0AuthRequest } from "./types";
 
@@ -33,20 +32,7 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
       throw error;
     }
 
-    if (!error.redirectUri) {
-      return c.text(error.description, 400);
-    }
-
-    const redirectUri = new URL(error.redirectUri);
-    redirectUri.searchParams.set("error", error.code);
-    redirectUri.searchParams.set("error_description", error.description);
-    if (error.state) {
-      redirectUri.searchParams.set("state", error.state);
-    }
-    if (error.issuer) {
-      redirectUri.searchParams.set("iss", error.issuer);
-    }
-    return c.redirect(redirectUri.toString());
+    return error.redirectTo ? c.redirect(error.redirectTo) : c.text(error.description, 400);
   }
 
   const client = await c.env.OAUTH_PROVIDER.lookupClient(mcpClientAuthRequest.clientId);
@@ -69,10 +55,11 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
     transactionState,
   };
 
-  // Store the auth request in a transaction-specific cookie
+  // Store the auth request in a transaction-specific cookie. The signature covers the client id
+  // and redirect URI, so the consent screen and the later denial redirect cannot be split apart.
   const cookieName = `auth0_req_${transactionState}`;
   const isHostedEnvironment = c.env.ENVIRONMENT !== "development";
-  setCookie(c, cookieName, btoa(JSON.stringify(auth0AuthRequest)), {
+  await setSignedCookie(c, cookieName, btoa(JSON.stringify(auth0AuthRequest)), c.env.AUTH0_CLIENT_SECRET, {
     httpOnly: true,
     maxAge: 60 * 60 * 1,
     path: "/",
@@ -84,10 +71,10 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
   const clientName = client.clientName || client.clientId;
   const clientLogo = client.logoUri || ""; // No default logo
   const clientUri = client.clientUri || "#";
-  const requestedScopes = (c.env.AUTH0_SCOPE || "").split(" ");
 
-  const recognised = isRecognisedClient(client.clientName, client.redirectUris ?? []);
-  const redirectHost = describeRedirectTarget(mcpClientAuthRequest.redirectUri);
+  const activeRedirect = mcpClientAuthRequest.redirectUri;
+  const recognised = isRecognisedRedirect(client.clientName, activeRedirect);
+  const redirectHost = describeRedirectTarget(activeRedirect);
   logger
     .withTags({
       oauth_client_name: clientName.slice(0, 100),
@@ -96,22 +83,23 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
     })
     .info("OAuth consent shown");
 
+  // The consent cookie is SameSite=None when hosted, so a framing site would get a working Allow button.
+  c.header("X-Frame-Options", "DENY");
+  c.header("Content-Security-Policy", "frame-ancestors 'none'");
+
   // Render the consent screen with CSRF protection
   return c.html(
     renderConsentScreen({
+      clientId: mcpClientAuthRequest.clientId,
       clientLogo,
       clientName,
       clientUri,
       consentToken,
-      claimsKnownClient: claimsUnrecognisedBrand(client.clientName, client.redirectUris ?? []),
-      isLoopbackRedirect: isLoopbackRedirect(mcpClientAuthRequest.redirectUri),
+      claimsKnownClient: claimsUnrecognisedBrand(client.clientName, [activeRedirect]),
+      isLoopbackRedirect: isLoopbackRedirect(activeRedirect),
       isRecognisedClient: recognised,
       redirectHost,
-      redirectUri: mcpClientAuthRequest.redirectUri,
-      requestedScopes,
-      sseMigrationUrl: isLegacySseResource(mcpClientAuthRequest.resource, c.req.url)
-        ? new URL("/mcp", c.req.url).href
-        : undefined,
+      redirectUri: activeRedirect,
       transactionState,
     })
   );
@@ -134,15 +122,23 @@ export async function confirmConsent(c: Context<{ Bindings: AppEnv & { OAUTH_PRO
     return c.text("Invalid transaction state", 400);
   }
 
-  // Get the transaction-specific cookie
+  // Get the transaction-specific cookie. An invalid signature is treated as no transaction:
+  // the client id and redirect URI are covered by the same MAC.
   const cookieName = `auth0_req_${transactionState}`;
-  const auth0AuthRequestCookie = getCookie(c, cookieName);
+  const auth0AuthRequestCookie = await getSignedCookie(c, c.env.AUTH0_CLIENT_SECRET, cookieName);
   if (!auth0AuthRequestCookie) {
     return c.text("Invalid or expired transaction", 400);
   }
 
-  // Parse the Auth0 auth request from the cookie
-  const auth0AuthRequest = JSON.parse(atob(auth0AuthRequestCookie)) as Auth0AuthRequest;
+  let auth0AuthRequest: Auth0AuthRequest;
+  try {
+    auth0AuthRequest = JSON.parse(atob(auth0AuthRequestCookie)) as Auth0AuthRequest;
+  } catch {
+    return c.text("Invalid or expired transaction", 400);
+  }
+  if (auth0AuthRequest.transactionState !== transactionState) {
+    return c.text("Invalid transaction state", 400);
+  }
 
   // Validate the CSRF token
   if (auth0AuthRequest.consentToken !== consentToken) {
@@ -153,26 +149,11 @@ export async function confirmConsent(c: Context<{ Bindings: AppEnv & { OAUTH_PRO
 
   // Handle user denial
   if (!formGivesConsent) {
-    // Parse the MCP client auth request to get the original redirect URI
-    const redirectUri = new URL(auth0AuthRequest.mcpAuthRequest.redirectUri);
-
-    // Add error parameters to the redirect URI
-    redirectUri.searchParams.set("error", "access_denied");
-    redirectUri.searchParams.set("error_description", "User denied the request");
-    if (auth0AuthRequest.mcpAuthRequest.state) {
-      redirectUri.searchParams.set("state", auth0AuthRequest.mcpAuthRequest.state);
-    }
-    if (auth0AuthRequest.mcpAuthRequest.issuer) {
-      redirectUri.searchParams.set("iss", auth0AuthRequest.mcpAuthRequest.issuer);
-    }
-
-    // Clear the transaction cookie
     setCookie(c, cookieName, "", {
       maxAge: 0,
       path: "/",
     });
-
-    return c.redirect(redirectUri.toString());
+    return redirectWithOAuthError(c, auth0AuthRequest.mcpAuthRequest, "access_denied", "User denied the request");
   }
 
   const { as } = await getOidcConfig({
@@ -203,24 +184,18 @@ export async function confirmConsent(c: Context<{ Bindings: AppEnv & { OAUTH_PRO
 }
 
 async function getSSOLoginUrl(ssoEmail: string, env: AppEnv): Promise<string> {
-  const requestOptions = {
-    url: `${env.VANTAGE_API_HOST}/internal/email_identity_provider`,
-    method: "GET",
-    params: {
-      email: ssoEmail,
-      callback_url: env.SELF_CALLBACK_URL,
-      scope: env.AUTH0_SCOPE,
-    },
-  };
+  const url = new URL("/internal/email_identity_provider", env.VANTAGE_API_HOST);
+  url.searchParams.set("email", ssoEmail);
+  url.searchParams.set("callback_url", env.SELF_CALLBACK_URL);
+  url.searchParams.set("scope", env.AUTH0_SCOPE);
 
-  const apiResult = await axios(requestOptions);
-
-  if (apiResult.status !== 200) {
-    throw new Error(`Failed to get Auth0 connection for ${ssoEmail}: ${apiResult.statusText}`);
+  const response = await fetch(url);
+  if (response.status !== 200) {
+    throw new Error(`Failed to get Auth0 connection: HTTP ${response.status}`);
   }
-  const location = apiResult.data?.location;
-  if (!location) {
-    throw new Error(`No location found in Auth0 connection response for ${ssoEmail}`);
+  const body = await response.json<{ location?: unknown }>();
+  if (typeof body?.location !== "string" || !body.location) {
+    throw new Error("No location found in Auth0 connection response");
   }
-  return location;
+  return body.location;
 }

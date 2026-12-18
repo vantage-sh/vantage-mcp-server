@@ -1,20 +1,7 @@
-import OAuthProvider, {
-  getOAuthApi,
-  type OAuthHelpers,
-  type OAuthProviderOptions,
-} from "@cloudflare/workers-oauth-provider";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import OAuthProvider, { type OAuthHelpers, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
-import type {
-  Path,
-  RequestBodyForPathAndMethod,
-  ResponseBodyForPathAndMethod,
-  SupportedMethods,
-} from "@vantage-sh/vantage-client";
-import { McpAgent } from "agents/mcp";
 import { Hono } from "hono";
-import { withLogTags } from "workers-tagged-logger";
-import { authorize, callback, confirmConsent, tokenExchangeCallback, type UserProps } from "./auth";
+import { authorize, callback, confirmConsent, tokenExchangeCallback } from "./auth";
 import {
   claimsUnrecognisedBrand,
   describeRedirectTarget,
@@ -23,127 +10,18 @@ import {
 } from "./auth/client-policy";
 import { resolveVantageToken } from "./auth/external-token";
 import { createAuthRouter } from "./auth/request-router";
+import { resourceMetadataOptions } from "./auth/resource-metadata";
 import type { AppEnv } from "./env";
 import homepage from "./homepage";
 import { logger } from "./logger";
-import setupRegisteredResources from "./resources";
-import { callApi, serverMeta } from "./shared";
-import { createHostedMcpServer } from "./sse-deprecation";
-import { hideAccessPolicyToolsFromNonOwners } from "./tools/access-policies/gating";
-import { setupRegisteredTools } from "./tools/structure/registerTool";
-import { datadogTraceLogTags, formatErrorsForTelemetry, tracer } from "./tracing";
+import { statelessMcpHandler } from "./mcp/stateless";
+import { tracer } from "./tracing";
 
-// Side effect import to register all tools
-import "./tools";
-
-function tokenFromProps(props: UserProps, env?: AppEnv): string {
-  // Check if VANTAGE_MCP_TOKEN is provided in environment
-  if (env?.VANTAGE_MCP_TOKEN) {
-    return env.VANTAGE_MCP_TOKEN;
-  }
-
-  const token = props?.tokenSet?.accessToken;
-  if (!token) {
-    throw new Error("Access token is not available in given props.");
-  }
-  return token;
-}
-
-export class VantageMCP extends McpAgent<Env, Record<string, never>, UserProps> {
-  // Created in init(), before McpAgent connects the transport.
-  server!: McpServer;
-  env: Env;
-
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    this.env = env;
-  }
-
-  async callVantageApi<
-    P extends Path,
-    M extends SupportedMethods<P>,
-    Request extends RequestBodyForPathAndMethod<P, M>,
-    Response extends ResponseBodyForPathAndMethod<P, M>,
-  >(endpoint: P, params: Request, method: M): Promise<{ data: Response; ok: true } | { errors: unknown[]; ok: false }> {
-    return withLogTags({}, async () => {
-      const clientVersion = this.server.server.getClientVersion();
-      if (clientVersion) {
-        logger.setTags({
-          mcp_client_name: clientVersion.name,
-          mcp_client_version: clientVersion.version,
-        });
-      }
-
-      logger.setTags({
-        endpoint: endpoint as string,
-        method: method as string,
-        ...datadogTraceLogTags(tracer.getActiveTraceContext()),
-      });
-
-      const vantageHeaders =
-        (this.props as UserProps & { vantageHeaders?: Record<string, string> })?.vantageHeaders || {};
-
-      // Try to get token, but don't fail if not available (when using vantage headers only)
-      let token: string | null = null;
-      try {
-        token = tokenFromProps(this.props!, this.env);
-      } catch (_error) {
-        // If no token is available, we'll rely on vantage headers for authentication
-        if (Object.keys(vantageHeaders).length === 0) {
-          throw new Error("No authentication method available - missing both token and vantage headers");
-        }
-      }
-
-      const headers: Record<string, string> = {
-        ...vantageHeaders,
-      };
-
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      const result = await callApi<P, M, Request, Response>(
-        this.env.VANTAGE_API_HOST,
-        headers,
-        params,
-        method,
-        endpoint,
-        this.env
-      );
-
-      logger.setTags({
-        ok: result.ok,
-        ...datadogTraceLogTags(tracer.getActiveTraceContext()),
-      });
-
-      if (!result.ok) {
-        logger.setTags({ api_errors: formatErrorsForTelemetry(result.errors) });
-        logger.error("Vantage API request failed");
-      } else {
-        logger.info("Vantage API request");
-      }
-
-      return result;
-    });
-  }
-
-  async init() {
-    this.server = createHostedMcpServer(serverMeta, {
-      transportType: this.getTransportType(),
-      mcpUrl: new URL("/mcp", this.env.SELF_CALLBACK_URL).href,
-      storage: this.ctx.storage,
-      waitUntil: (promise) => this.ctx.waitUntil(promise),
-    });
-    const ctx = {
-      env: this.env,
-      waitUntil: (promise: Promise<unknown>) => this.ctx.waitUntil(promise),
-      callVantageApi: this.callVantageApi.bind(this),
-    };
-    const tools = setupRegisteredTools(this.server, () => ctx);
-    setupRegisteredResources(this.server);
-    await hideAccessPolicyToolsFromNonOwners(tools, ctx);
-  }
-}
+// These match @cloudflare/workers-oauth-provider 1.5.0 defaults as of 2026-12-17.
+// New dynamic client registrations expire after 90 days unless renewed by the provider.
+const CLIENT_REGISTRATION_TTL_SECONDS = 90 * 24 * 60 * 60;
+// Refresh tokens expire 30 days after the initial code exchange, even if rotated.
+const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 // Initialize the Hono app with the routes for the OAuth Provider.
 const app = new Hono<{ Bindings: AppEnv & { OAUTH_PROVIDER: OAuthHelpers } }>();
@@ -156,16 +34,12 @@ app.get("/", (ctx) => {
   return ctx.html(homepage());
 });
 
-type ApiHandler = {
-  fetch(request: Request, env: AppEnv, ctx: ExecutionContext): Response | Promise<Response>;
-};
-
-const mcpHandler = VantageMCP.serve("/mcp") as unknown as ApiHandler;
-const sseHandler = VantageMCP.mount("/sse") as unknown as ApiHandler;
-
-function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
+function createOAuthProvider(env: AppEnv): OAuthProvider<AppEnv> {
   const oauthOptions: OAuthProviderOptions<AppEnv> = {
-    apiHandlers: { "/mcp": mcpHandler, "/sse": sseHandler },
+    ...resourceMetadataOptions(env),
+    apiHandlers: { "/mcp": statelessMcpHandler },
+    // Keep supporting registered native callbacks such as cursor://.
+    allowPrivateUseRedirectUris: true,
     authorizeEndpoint: "/authorize",
     clientRegistrationCallback: ({ clientMetadata }) => {
       const description = validateClientRegistration(clientMetadata);
@@ -189,7 +63,7 @@ function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
         return { code: "invalid_client_metadata", description };
       }
     },
-    clientRegistrationTTL: undefined,
+    clientRegistrationTTL: CLIENT_REGISTRATION_TTL_SECONDS,
     clientRegistrationEndpoint: "/register",
     defaultHandler: app,
     onError: ({ code, description, headers, internal, status }) => {
@@ -210,17 +84,16 @@ function createMcpServer(env: AppEnv): OAuthProvider<AppEnv> {
         },
       });
     },
-    refreshTokenTTL: undefined,
+    refreshTokenTTL: REFRESH_TOKEN_TTL_SECONDS,
     resolveExternalToken: resolveVantageToken,
     tokenEndpoint: "/token",
-    tokenExchangeCallback: (options) => tokenExchangeCallback(options, env, () => getOAuthApi(oauthOptions, env)),
+    tokenExchangeCallback,
   };
   return new OAuthProvider<AppEnv>(oauthOptions);
 }
 
-// Forwards the Worker span's W3C traceparent onto the request so downstream
-// handlers (the Durable Object, which reads `extra.requestInfo.headers`) can
-// chain their spans under it.
+// Pass the active Worker span to the SDK so tool and initialization logs
+// share the incoming request's trace.
 function withActiveTrace(request: Request): Request {
   const traceHeaders = tracer.getTraceHeaders();
   if (!traceHeaders) return request;
@@ -235,17 +108,13 @@ function withActiveTrace(request: Request): Request {
 
 const fetchHandler = async (request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Response> => {
   const tracedRequest = withActiveTrace(request);
-  const sse = new URL(tracedRequest.url).pathname.startsWith("/sse");
   if (env.VANTAGE_MCP_TOKEN) {
     // Preserve the local development override, which bypasses OAuth.
-    if (sse) {
-      return VantageMCP.mount("/sse").fetch(tracedRequest, env, ctx);
-    }
-    return VantageMCP.serve("/mcp").fetch(tracedRequest, env, ctx);
+    return statelessMcpHandler.fetch(tracedRequest, env, ctx);
   }
 
-  const oauthProvider = createMcpServer(env);
-  const authRouter = createAuthRouter(oauthProvider, mcpHandler, sseHandler);
+  const oauthProvider = createOAuthProvider(env);
+  const authRouter = createAuthRouter(oauthProvider, statelessMcpHandler);
 
   const sentryHandler = Sentry.withSentry((env: AppEnv) => {
     const { id: versionId } = env.CF_VERSION_METADATA;
