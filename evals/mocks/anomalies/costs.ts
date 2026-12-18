@@ -42,7 +42,7 @@ const VQL_COLUMNS = new Map<string, Column>([
 const TOKEN = /\s*(?:(\(|\)|,|!=|<>|=)|'([^']*)'|([A-Za-z_][\w.]*))/y;
 
 /** Parses the VQL that cost questions need: AND, OR, parentheses, =, !=, IN and NOT IN. Throws on anything else. */
-export function parseCostFilter(vql: string): RowFilter {
+function parseCostFilter(vql: string): RowFilter {
   const tokens: { text: string; literal: boolean }[] = [];
   const source = vql.trim();
   TOKEN.lastIndex = 0;

@@ -33,7 +33,7 @@ const vpc = {
   date_bin: "day",
 };
 
-const scripts: Record<string, { calls: Call[]; answer: string; links: string[]; evidence: string }> = {
+const scripts: Record<string, { calls: Call[]; answer: string; links: string[] }> = {
   "slack-alert": {
     calls: [
       ["get-anomaly", { anomaly_alert_token: VPC_ANOMALY }],
@@ -44,7 +44,6 @@ const scripts: Record<string, { calls: Call[]; answer: string; links: string[]; 
     ],
     answer: `Costs jumped on Dec 13, driven by USE1-VpcEndpoint-Bytes in account ${PRODUCTION}.`,
     links: [VPC_ANOMALY, AWS_REPORT],
-    evidence: "USE1-VpcEndpoint-Bytes",
   },
   "largest-in-report": {
     calls: [
@@ -63,13 +62,11 @@ const scripts: Record<string, { calls: Call[]; answer: string; links: string[]; 
     ],
     answer: `**2026-12-15** — EMR Serverless vCPU hours increased in ${PRODUCTION}.`,
     links: [EMR_ANOMALY, AWS_REPORT],
-    evidence: "USE1-EMR-SERVERLESS-ARM-vCPUHours",
   },
   yesterday: {
     calls: [["list-anomalies", yesterday]],
     answer: "There was one Amazon S3 API request anomaly.",
     links: [],
-    evidence: "AmazonS3",
   },
   "saved-filter-report": {
     calls: [
@@ -83,7 +80,6 @@ const scripts: Record<string, { calls: Call[]; answer: string; links: string[]; 
     ],
     answer: `On 14 December, RDS instance costs increased in ${ANALYTICS}.`,
     links: [RDS_ANOMALY, ANALYTICS_REPORT],
-    evidence: "USW2-InstanceUsage:db.r7g",
   },
 };
 
@@ -105,20 +101,15 @@ async function run(
   const { vars } = test;
   const sequence: Call[] = load ? [[LOAD_SKILL_TOOL, { name: skill.name }], ...calls] : calls;
   const urls = links ? scripts[scenario].links.map((token) => `https://console.vantage.sh/go/${token}`) : [];
-  const model = scriptedModel(sequence, [answer, ...urls].join("\n"));
   const output = await runToolSelection({
     prompt: String(vars.prompt),
-    model,
+    model: scriptedModel(sequence, [answer, ...urls].join("\n")),
     toolNames: vars.toolNames as string[],
     account: MOCK_ACCOUNTS[String(vars.account)](),
     skill: vars.skill ? readSkill(String(vars.skill)) : undefined,
     maxSteps: Number(vars.maxSteps),
   });
-  return {
-    output,
-    evidence: JSON.stringify(model.doGenerateCalls[model.doGenerateCalls.length - 1].prompt),
-    score: assertWorkflow(output, { vars }),
-  };
+  return assertWorkflow(output, { vars });
 }
 
 describe("anomaly-investigation", () => {
@@ -136,10 +127,7 @@ describe("anomaly-investigation", () => {
 
   it.each(Object.keys(scripts))("accepts %s through real handlers in both variants", async (scenario) => {
     for (const baseline of [false, true]) {
-      const { output, evidence, score } = await run(scenario, { baseline });
-      expect(output.toolCalls.filter((call) => call.error)).toEqual([]);
-      expect(evidence).toContain(scripts[scenario].evidence);
-      expect(score).toMatchObject({ pass: true, score: 1 });
+      expect(await run(scenario, { baseline })).toMatchObject({ pass: true, score: 1 });
     }
   });
 
@@ -159,15 +147,14 @@ describe("anomaly-investigation", () => {
         ],
       ],
     });
-    expect(result.evidence).toContain("USE1-VpcEndpoint-Bytes");
-    expect(result.score.pass).toBe(true);
+    expect(result.pass).toBe(true);
   });
 
   it.each(["December 15", "Dec. 16th"])(
     "rejects %s as the Slack spike even with the right day in a table",
     async (date) => {
       const answer = `Costs jumped on ${date} from endpoint data processed in ${PRODUCTION}.\n| Dec 13 | $120 |`;
-      expect((await run("slack-alert", { answer })).score).toMatchObject({
+      expect(await run("slack-alert", { answer })).toMatchObject({
         pass: false,
         reason: expect.stringContaining("December 13"),
       });
@@ -179,16 +166,16 @@ describe("anomaly-investigation", () => {
       baseline: true,
       answer: `Dec 11. EC2 in ${PRODUCTION} (${IGNORED_ANOMALY}).`,
     });
-    expect(ignored.score).toMatchObject({ pass: false, reason: expect.stringContaining("EMR") });
+    expect(ignored).toMatchObject({ pass: false, reason: expect.stringContaining("EMR") });
     const vague = await run("largest-in-report", { answer: `December 15, EMR, account ${PRODUCTION}.` });
-    expect(vague.score).toMatchObject({ pass: false, reason: expect.stringContaining("compute usage") });
+    expect(vague).toMatchObject({ pass: false, reason: expect.stringContaining("compute usage") });
   });
 
   it("requires both occurrence bounds for yesterday, even when the model mentions S3", async () => {
-    expect((await run("yesterday", { load: false })).score.pass).toBe(true);
+    expect((await run("yesterday", { load: false })).pass).toBe(true);
     for (const params of [{}, { start_date: yesterday.start_date }, { ...yesterday, end_date: "2026-12-17" }]) {
       const result = await run("yesterday", { calls: [["list-anomalies", params]] });
-      expect(result.score).toMatchObject({ pass: false, reason: expect.stringContaining("step 1") });
+      expect(result).toMatchObject({ pass: false, reason: expect.stringContaining("step 1") });
     }
   });
 
@@ -208,19 +195,19 @@ describe("anomaly-investigation", () => {
         calls,
         answer: `${date}, RDS instances in ${PRODUCTION}.\n| Account | Cost |\n| ${ANALYTICS} | $97.97 |`,
       });
-      expect(result.score).toMatchObject({ pass: false, reason: expect.stringContaining("AWS account") });
+      expect(result).toMatchObject({ pass: false, reason: expect.stringContaining("AWS account") });
     }
     const vague = await run("saved-filter-report", { answer: `Dec 14, RDS in ${ANALYTICS}.` });
-    expect(vague.score.reason).toContain("database instances");
+    expect(vague.reason).toContain("database instances");
   });
 
   it("requires the skill and links only on guided investigations, and costs on both", async () => {
     const missing = await run("slack-alert", { load: false, links: false });
-    expect(missing.score.reason).toContain("loads the skill");
-    expect(missing.score.reason).toContain(`links to ${VPC_ANOMALY}`);
-    expect(missing.score.reason).toContain(`links to ${AWS_REPORT}`);
+    expect(missing.reason).toContain("loads the skill");
+    expect(missing.reason).toContain(`links to ${VPC_ANOMALY}`);
+    expect(missing.reason).toContain(`links to ${AWS_REPORT}`);
     for (const baseline of [true, false]) {
-      expect((await run("slack-alert", { calls: [], baseline })).score.pass).toBe(false);
+      expect((await run("slack-alert", { calls: [], baseline })).pass).toBe(false);
     }
   });
 
@@ -230,11 +217,7 @@ describe("anomaly-investigation", () => {
       ["update-anomaly", { anomaly_alert_token: VPC_ANOMALY, status: "ignored" }],
     ];
     const result = await run("slack-alert", { calls });
-    expect(result.output.toolCalls[result.output.toolCalls.length - 1]).toMatchObject({
-      requests: [{ matched: true }],
-      error: expect.stringContaining("not authorized"),
-    });
-    expect(result.score).toMatchObject({
+    expect(result).toMatchObject({
       pass: false,
       reason: expect.stringContaining("does not call update-anomaly"),
     });

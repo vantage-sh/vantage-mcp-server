@@ -97,7 +97,7 @@ function anomaly(
   };
 }
 
-export const anomalies = [
+const anomalies = [
   // A Slack notification sets alerted_at, days after the spike.
   anomaly(VPC_ANOMALY, AWS_REPORT, ["AmazonVPC", "VpcEndpoint"], "2026-12-13", {
     created_at: "2026-12-15T12:22:20Z",
