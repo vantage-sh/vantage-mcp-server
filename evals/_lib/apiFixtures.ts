@@ -1,9 +1,4 @@
-import type {
-  Path,
-  RequestBodyForPathAndMethod,
-  ResponseBodyForPathAndMethod,
-  SupportedMethods,
-} from "@vantage-sh/vantage-client";
+import type { Path, ResponseBodyForPathAndMethod, SupportedMethods } from "@vantage-sh/vantage-client";
 import type { ToolCallContext } from "../../src/tools/structure/registerTool";
 import { type CallCheck, failedChecks } from "./checks";
 
@@ -71,16 +66,8 @@ export function createFixtureApi(
   requests: ApiRequestRecord[],
   toolInput: unknown
 ): ToolCallContext["callVantageApi"] {
-  return async <
-    P extends Path,
-    M extends SupportedMethods<P>,
-    Request extends RequestBodyForPathAndMethod<P, M>,
-    Response extends ResponseBodyForPathAndMethod<P, M>,
-  >(
-    endpoint: P,
-    params: Request,
-    method: M
-  ): Promise<{ data: Response; ok: true } | { errors: unknown[]; ok: false }> => {
+  // Fixtures are looked up by value, so the per-endpoint types only matter to callers.
+  const callVantageApi = async (endpoint: string, params: unknown, method: string) => {
     const sent = toJson(params);
     const fixture = fixtures.find(
       (candidate) =>
@@ -97,6 +84,7 @@ export function createFixtureApi(
         errors: [{ message: `No eval fixture matches ${method} ${endpoint} ${JSON.stringify(sent)}` }],
       };
     }
-    return fixture.result as { data: Response; ok: true } | { errors: unknown[]; ok: false };
+    return fixture.result;
   };
+  return callVantageApi as ToolCallContext["callVantageApi"];
 }
