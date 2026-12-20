@@ -26,22 +26,24 @@ export function isCurrentGrant(
   );
 }
 
-// OAuth refresh may omit the ID token. In that case check the new access
-// token at UserInfo instead of trusting the previous token's claims. For
-// subject-only SSO, confirm that Core will also see a subject-only identity.
 export async function verifyIdentity(
   as: oauth.AuthorizationServer,
   client: oauth.Client,
   accessToken: string,
   claims: oauth.IDToken | undefined,
-  expected: Identity | undefined = claims
+  previousClaims?: Identity
 ): Promise<"verified" | "denied" | "unavailable"> {
+  const expected = previousClaims ?? claims;
   if (typeof expected?.sub !== "string" || !acceptsIdentity(expected)) return "denied";
   if (claims) {
     if (!acceptsIdentity(claims) || claims.sub !== expected.sub || claims.email !== expected.email) return "denied";
-    if (claims.email !== undefined) return "verified";
+    // A matching, validated ID token confirms the grant on refresh. The
+    // refreshed API access token may lack permission to call UserInfo.
+    if (previousClaims || claims.email !== undefined) return "verified";
   }
 
+  // Check UserInfo for initial subject-only SSO and any refresh without
+  // a fresh ID token. Stored claims alone never establish identity.
   let response: Response;
   try {
     response = await oauth.userInfoRequest(as, client, accessToken);

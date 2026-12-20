@@ -5,13 +5,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { tokenExchangeCallback } from "../../src/auth/token-exchange";
 
 const verified = { sub: "user-1", email: "member@example.com", email_verified: true };
+const enterprise = { sub: "samlp|corp|member" };
 const auth0Env = {
   AUTH0_CLIENT_ID: "client-id",
   AUTH0_CLIENT_SECRET: "client-secret",
   AUTH0_DOMAIN: "auth0.example",
 };
 
-function refreshOptions(refreshToken?: string): TokenExchangeCallbackOptions<typeof auth0Env> {
+function refreshOptions(
+  refreshToken?: string,
+  claims: { sub: string } = verified
+): TokenExchangeCallbackOptions<typeof auth0Env> {
   return {
     clientId: "mcp-client",
     subjectClientId: "mcp-client",
@@ -22,7 +26,7 @@ function refreshOptions(refreshToken?: string): TokenExchangeCallbackOptions<typ
     props: {
       authKind: "oauth-v2",
       readOnly: true,
-      claims: verified,
+      claims,
       tokenSet: {
         accessToken: "old-access-token",
         accessTokenTTL: 3600,
@@ -32,7 +36,7 @@ function refreshOptions(refreshToken?: string): TokenExchangeCallbackOptions<typ
     },
     requestedScope: [],
     scope: [],
-    userId: "user-1",
+    userId: claims.sub,
   };
 }
 
@@ -159,11 +163,14 @@ describe("tokenExchangeCallback", () => {
   });
 
   it.each([
-    { claims: verified, allowed: true },
-    { claims: { ...verified, sub: "changed" }, allowed: false },
-    { claims: { ...verified, email_verified: false }, allowed: false },
-    { claims: { ...verified, email: "changed@example.com" }, allowed: false },
-  ])("checks the refreshed ID token against the grant ($claims)", async ({ claims, allowed }) => {
+    { granted: verified, claims: verified, allowed: true },
+    { granted: verified, claims: { ...verified, sub: "changed" }, allowed: false },
+    { granted: verified, claims: { ...verified, email_verified: false }, allowed: false },
+    { granted: verified, claims: { ...verified, email: "changed@example.com" }, allowed: false },
+    { granted: enterprise, claims: enterprise, allowed: true },
+    { granted: enterprise, claims: { sub: "samlp|corp|other" }, allowed: false },
+    { granted: enterprise, claims: { ...verified, sub: enterprise.sub }, allowed: false },
+  ])("checks refreshed ID tokens without UserInfo ($claims)", async ({ granted, claims, allowed }) => {
     const { privateKey } = await generateKeyPair("RS256");
     const idToken = await new SignJWT(claims)
       .setProtectedHeader({ alg: "RS256" })
@@ -172,16 +179,32 @@ describe("tokenExchangeCallback", () => {
       .setIssuedAt()
       .setExpirationTime("5m")
       .sign(privateKey);
-    const fetch = mockAuth0(Response.json({ access_token: "fresh", token_type: "Bearer", id_token: idToken }));
-    const exchange = tokenExchangeCallback(refreshOptions("valid-token"));
+    const fetch = mockAuth0(
+      Response.json({ access_token: "fresh", token_type: "Bearer", id_token: idToken }),
+      new Response(null, { status: 401 })
+    );
+    const exchange = tokenExchangeCallback(refreshOptions("valid-token", granted));
     if (allowed) {
       await expect(exchange).resolves.toMatchObject({
-        newProps: { claims: verified, readOnly: true, tokenSet: { accessToken: "fresh", idToken } },
+        newProps: { claims: granted, readOnly: true, tokenSet: { accessToken: "fresh", idToken } },
       });
     } else {
       await expect(exchange).rejects.toMatchObject({ code: "invalid_grant" });
     }
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires fresh UserInfo for a subject-only grant when refresh omits the ID token", async () => {
+    const tokens = { access_token: "fresh", token_type: "Bearer" };
+    mockAuth0(Response.json(tokens), new Response(null, { status: 401 }));
+    await expect(tokenExchangeCallback(refreshOptions("valid-token", enterprise))).rejects.toMatchObject({
+      code: "invalid_grant",
+    });
+
+    mockAuth0(Response.json(tokens), Response.json(enterprise));
+    await expect(tokenExchangeCallback(refreshOptions("valid-token", enterprise))).resolves.toMatchObject({
+      newProps: { claims: enterprise, tokenSet: { accessToken: "fresh" } },
+    });
   });
 
   it("fails closed without revoking on a temporary UserInfo error", async () => {

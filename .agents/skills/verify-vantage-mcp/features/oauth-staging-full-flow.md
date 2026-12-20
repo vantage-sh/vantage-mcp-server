@@ -11,7 +11,7 @@ A user adds the staging server to an MCP client, approves the consent screen, si
 - `staging-tool-call`: an authorized call such as `list-workspaces` succeeds as the signed-in user.
 - `staging-no-account`: an Auth0 login that Core refuses (no Vantage user, no account, or no hosted MCP token) returns the client an `access_denied` error from `/callback` instead of connecting. `/callback` logs `OAuth login rejected by Vantage API` with `oauth_core_access:denied`.
 - `staging-reconnect`: disconnecting and reconnecting reuses a token issued under the current policy. A token issued before the policy change requires a new sign-in.
-- `staging-refresh`: a normal `grant_type=refresh_token` request succeeds, rotates the refresh token, and the resulting access token can call a Core-backed tool.
+- `staging-refresh`: verify a `grant_type=refresh_token` request for both a verified email account and a linked enterprise SSO account with only a subject. Confirm token rotation and a Core-backed read using each refreshed connection. A successful refresh alone does not verify that Core accepts the new access token.
 - `staging-fresh-auth`: **Clear OAuth State** forces a brand-new registration and login.
 - `staging-restore`: staging is redeployed from `main` afterwards.
 
