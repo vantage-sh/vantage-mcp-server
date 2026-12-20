@@ -4,11 +4,11 @@ import { getSignedCookie, setCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
 import type { AppEnv } from "../env";
 import { logger } from "../logger";
-import { vantageUserAgent } from "../shared";
-import { tracer } from "../tracing";
 import { redirectWithOAuthError } from "./error-redirect";
+import { verifyIdentity } from "./identity";
 import { getOidcConfig } from "./oidc";
-import type { Auth0AuthRequest, UserProps } from "./types";
+import { type Auth0AuthRequest, OAUTH_POLICY, type UserProps } from "./types";
+import { fetchCoreUser } from "./verification";
 
 /**
  * OAuth Callback Endpoint
@@ -72,8 +72,22 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
 
   // Get the claims from the id_token
   const claims = oauth.getValidatedIdTokenClaims(result);
-  if (!claims) {
-    return c.text("Received invalid id_token from Auth0", 400);
+  const identity = await verifyIdentity(as, client, result.access_token, claims);
+  if (identity === "unavailable") {
+    return redirectWithOAuthError(
+      c,
+      auth0AuthRequest.mcpAuthRequest,
+      "temporarily_unavailable",
+      "Authentication is temporarily unavailable."
+    );
+  }
+  if (!claims || identity !== "verified") {
+    return redirectWithOAuthError(
+      c,
+      auth0AuthRequest.mcpAuthRequest,
+      "access_denied",
+      "Sign in with a verified email or your organization's single sign-on."
+    );
   }
 
   // Auth0 accepts anyone who can sign in, but Core only accepts the token for a Vantage user with an
@@ -90,7 +104,10 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
       label: claims.name || claims.email || claims.sub,
     },
     props: {
-      claims: claims,
+      authKind: OAUTH_POLICY,
+      // Relaxing the emergency switch must never expand an existing consent.
+      readOnly: auth0AuthRequest.readOnly !== false || c.env.MCP_READ_ONLY !== false,
+      claims,
       tokenSet: {
         accessToken: result.access_token,
         accessTokenTTL: result.expires_in,
@@ -121,20 +138,8 @@ const CORE_UNAVAILABLE: CoreRefusal = {
 
 // Error descriptions travel in the client's redirect URL, so they never name the signed-in person.
 async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<CoreRefusal | undefined> {
-  // Tools send VANTAGE_MCP_TOKEN instead of the Auth0 token when it is set, so Auth0 users need no Core access.
-  if (env.VANTAGE_MCP_TOKEN) return undefined;
-
-  let response: Response;
-  try {
-    response = await tracer.traceFetch(
-      fetch,
-      new URL("/v2/me", env.VANTAGE_API_HOST),
-      { headers: { Authorization: `Bearer ${accessToken}`, "User-Agent": vantageUserAgent } },
-      { env }
-    );
-  } catch {
-    return CORE_UNAVAILABLE;
-  }
+  const response = await fetchCoreUser(env, accessToken);
+  if (!response) return CORE_UNAVAILABLE;
   if (response.ok) return undefined;
 
   if (response.status === 402) {

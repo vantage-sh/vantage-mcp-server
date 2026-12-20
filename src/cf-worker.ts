@@ -1,3 +1,4 @@
+import { DurableObject } from "cloudflare:workers";
 import OAuthProvider, { type OAuthHelpers, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
 import { Hono } from "hono";
@@ -22,6 +23,10 @@ import { tracer } from "./tracing";
 const CLIENT_REGISTRATION_TTL_SECONDS = 90 * 24 * 60 * 60;
 // Refresh tokens expire 30 days after the initial code exchange, even if rotated.
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+// Production may still have a VantageMCP namespace. Keep its export until
+// retirement is confirmed. All MCP requests use the stateless handler.
+export class VantageMCP extends DurableObject {}
 
 // Initialize the Hono app with the routes for the OAuth Provider.
 const app = new Hono<{ Bindings: AppEnv & { OAUTH_PROVIDER: OAuthHelpers } }>();
@@ -108,7 +113,7 @@ function withActiveTrace(request: Request): Request {
 
 const fetchHandler = async (request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Response> => {
   const tracedRequest = withActiveTrace(request);
-  if (env.VANTAGE_MCP_TOKEN) {
+  if (env.ENVIRONMENT === "development" && env.VANTAGE_MCP_TOKEN) {
     // Preserve the local development override, which bypasses OAuth.
     return statelessMcpHandler.fetch(tracedRequest, env, ctx);
   }

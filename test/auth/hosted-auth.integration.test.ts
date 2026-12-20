@@ -67,6 +67,41 @@ describe("hosted Worker authentication wiring", () => {
     expect(invalid.headers.has("location")).toBe(false);
   });
 
+  it.each(["production", "staging", "development"] as const)("scopes the token override in %s", async (environment) => {
+    const core = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ workspaces: [] }));
+    vi.stubGlobal("fetch", core);
+    const bindings = { ...env(), ENVIRONMENT: environment, VANTAGE_MCP_TOKEN: "dev" } as unknown as AppEnv;
+    const call = (headers: Record<string, string>) =>
+      worker.fetch(
+        new Request("https://mcp.example/mcp", {
+          method: "POST",
+          headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "get-myself", arguments: {} },
+          }),
+        }),
+        bindings,
+        { waitUntil: vi.fn() } as unknown as ExecutionContext
+      );
+    const anonymous = await call({});
+    if (environment === "development") {
+      expect(anonymous.status).toBe(200);
+    } else {
+      expect(anonymous.status).toBe(401);
+      expect(core).not.toHaveBeenCalled();
+      expect((await call({ Authorization: "Bearer vntg_real" })).status).toBe(200);
+    }
+    expect(core).toHaveBeenCalledOnce();
+    const [url, init] = core.mock.calls[0];
+    expect(url).toBe("https://core.example/v2/me");
+    expect(new Headers(init.headers).get("authorization")).toBe(
+      environment === "development" ? "Bearer dev" : "Bearer vntg_real"
+    );
+  });
+
   it("routes API-token calls through the stateless SDK without a separate validation fetch", async () => {
     const core = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({ bearer_token: { scope: ["read"] }, workspaces: [] })

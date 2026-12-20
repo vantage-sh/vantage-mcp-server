@@ -1,5 +1,5 @@
 import type { ResolveExternalTokenInput, ResolveExternalTokenResult } from "@cloudflare/workers-oauth-provider";
-import type { UserProps } from "./types";
+import type { ApiTokenProps } from "./types";
 
 export async function resolveVantageToken({
   token,
@@ -11,6 +11,6 @@ export async function resolveVantageToken({
 
   return {
     audience: new URL("/mcp", request.url).href,
-    props: { tokenSet: { accessToken: token } } satisfies Pick<UserProps, "tokenSet">,
+    props: { authKind: "api-token", tokenSet: { accessToken: token } } satisfies ApiTokenProps,
   };
 }

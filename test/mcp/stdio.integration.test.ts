@@ -51,6 +51,9 @@ it.each([
       const catalog = await client.listTools();
       expect(catalog.tools.some((tool) => tool.name === "get-myself")).toBe(true);
       expect(catalog.tools.some((tool) => tool.name === "list-access-policies")).toBe(owner);
+      expect(catalog.tools.some((tool) => tool.name === "create-billing-rule")).toBe(true);
+      expect(catalog.tools.some((tool) => tool.name === "update-custom-calculation")).toBe(true);
+      expect(catalog.tools.some((tool) => tool.name === "get-canvas")).toBe(true);
       const result = await client.callTool({ name: "get-myself" });
       expect(result).toMatchObject({ isError: false });
       expect(result.content).toEqual([

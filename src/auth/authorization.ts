@@ -47,6 +47,7 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
 
   // We will persist everything in a cookie.
   const auth0AuthRequest: Auth0AuthRequest = {
+    readOnly: c.env.MCP_READ_ONLY !== false,
     codeChallenge: await oauth.calculatePKCECodeChallenge(codeVerifier),
     codeVerifier,
     consentToken,
@@ -90,6 +91,7 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
   // Render the consent screen with CSRF protection
   return c.html(
     renderConsentScreen({
+      readOnly: auth0AuthRequest.readOnly,
       clientId: mcpClientAuthRequest.clientId,
       clientLogo,
       clientName,

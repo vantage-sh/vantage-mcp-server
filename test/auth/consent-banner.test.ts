@@ -8,7 +8,12 @@ import type { AppEnv } from "../../src/env";
 vi.mock("cloudflare:workers", () => ({ env: {} }));
 vi.mock("@cloudflare/workers-oauth-provider", () => ({ AuthorizationError: class extends Error {} }));
 
-async function consentResponse(clientName: string, redirectUri: string, redirectUris = [redirectUri]) {
+async function consentResponse(
+  clientName: string,
+  redirectUri: string,
+  redirectUris = [redirectUri],
+  readOnly = false
+) {
   const provider = {
     parseAuthRequest: vi.fn().mockResolvedValue({ clientId: "client-id", redirectUri, scope: ["openid"] }),
     lookupClient: vi.fn().mockResolvedValue({ clientId: "client-id", clientName, redirectUris }),
@@ -19,6 +24,7 @@ async function consentResponse(clientName: string, redirectUri: string, redirect
     AUTH0_CLIENT_SECRET: "test-secret",
     AUTH0_SCOPE: "openid offline_access email",
     ENVIRONMENT: "staging",
+    MCP_READ_ONLY: readOnly,
     OAUTH_PROVIDER: provider,
   } as unknown as AppEnv & { OAUTH_PROVIDER: OAuthHelpers });
 }
@@ -56,6 +62,12 @@ describe("consent screen client warnings", () => {
     expect(html).toContain("localhost:9999");
     expect(html).not.toContain("Unverified application");
     expect(html).not.toContain("well-known client");
+  });
+
+  it("describes only read access in read-only mode", async () => {
+    const page = await (await consentResponse("Example", "https://app.example/cb", undefined, true)).text();
+    expect(page).toContain("This connection is read-only");
+    expect(page).not.toContain("Create, change, and delete");
   });
 
   it("describes the Vantage access being granted", async () => {
