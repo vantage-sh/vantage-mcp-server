@@ -21,6 +21,11 @@ test("authenticated account context supports service tokens without a default us
   assert.deepEqual(coreIdentity(json({ ...service, workspaces: [...service.workspaces].reverse() })), identity);
   assert.notDeepEqual(coreIdentity(json({ ...service, is_account_owner: true })), identity);
   assert.notDeepEqual(coreIdentity(json({ ...service, default_workspace_token: "wrk_first" })), identity);
+  assert.notDeepEqual(coreIdentity(json({ ...service, workspaces: [{ token: "wrk_first" }] })), identity);
+  assert.notDeepEqual(
+    coreIdentity(json({ ...service, workspaces: [{ token: "wrk_first" }, { token: "wrk_third" }] })),
+    identity
+  );
   assert.equal(coreIdentity(json(service, true)), undefined);
   assert.equal(coreIdentity(json({ errors: ["Invalid Token"] }, true)), undefined);
   assert.equal(coreIdentity(json({ ...service, workspaces: [{}] })), undefined);
