@@ -5,6 +5,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import * as oauth from "oauth4webapi";
 import type { AppEnv } from "../env";
+import { isCurrentGrant, verifyIdentity } from "./identity";
 import { getOidcConfig } from "./oidc";
 
 /**
@@ -15,6 +16,10 @@ import { getOidcConfig } from "./oidc";
 export async function tokenExchangeCallback(
   options: TokenExchangeCallbackOptions<Pick<AppEnv, "AUTH0_CLIENT_ID" | "AUTH0_CLIENT_SECRET" | "AUTH0_DOMAIN">>
 ): Promise<TokenExchangeCallbackResult | undefined> {
+  if (!isCurrentGrant(options.props) || options.props.claims.sub !== options.userId) {
+    throw new OAuthError("invalid_grant", { description: "Reauthorization is required" });
+  }
+
   // During the Authorization Code Exchange, we want to make sure that the Access Token issued
   // by the MCP Server has the same TTL as the one issued by Auth0.
   if (options.grantType === "authorization_code") {
@@ -35,6 +40,7 @@ export async function tokenExchangeCallback(
     }
 
     let refreshTokenResponse: oauth.TokenEndpointResponse;
+    let claims: oauth.IDToken | undefined;
     try {
       const { as, client, clientAuth } = await getOidcConfig({
         client_id: auth0Env.AUTH0_CLIENT_ID,
@@ -44,6 +50,23 @@ export async function tokenExchangeCallback(
 
       const response = await oauth.refreshTokenGrantRequest(as, client, clientAuth, auth0RefreshToken);
       refreshTokenResponse = await oauth.processRefreshTokenResponse(as, client, response);
+      claims = oauth.getValidatedIdTokenClaims(refreshTokenResponse);
+      const identity = await verifyIdentity(
+        as,
+        client,
+        refreshTokenResponse.access_token,
+        claims,
+        options.props.claims
+      );
+      if (identity === "unavailable") {
+        throw new OAuthError("temporarily_unavailable", {
+          description: "Authentication service is temporarily unavailable",
+          statusCode: 503,
+        });
+      }
+      if (identity !== "verified") {
+        throw new OAuthError("invalid_grant", { description: "Reauthorization is required" });
+      }
     } catch (error) {
       if (error instanceof oauth.ResponseBodyError && error.error === "invalid_grant") {
         throw new OAuthError("invalid_grant", { description: "Reauthorization is required" });
@@ -79,7 +102,7 @@ export async function tokenExchangeCallback(
       accessTokenTTL: refreshTokenResponse.expires_in,
       newProps: {
         ...options.props,
-        claims: oauth.getValidatedIdTokenClaims(refreshTokenResponse) ?? options.props.claims,
+        claims: claims ?? options.props.claims,
         tokenSet: {
           accessToken: refreshTokenResponse.access_token,
           accessTokenTTL: refreshTokenResponse.expires_in,

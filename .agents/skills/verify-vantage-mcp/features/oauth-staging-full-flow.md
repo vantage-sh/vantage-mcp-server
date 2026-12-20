@@ -6,10 +6,11 @@ A user adds the staging server to an MCP client, approves the consent screen, si
 
 - `staging-deploy`: the commit under test is what `hosted-mcp-staging.vantage.sh` serves.
 - `staging-authorize`: Inspector completes discovery, registration, consent, and Auth0 login, and lands back connected.
+- `staging-identity` requires a verified email or an enterprise identity with only a uniquely linked subject. Confirm read-only consent. Use synthetic identities in the automated tests for refusals.
 - `staging-sso`: **Allow SSO** looks up the user's identity provider in Core and redirects to the configured Auth0 domain with the selected connection.
 - `staging-tool-call`: an authorized call such as `list-workspaces` succeeds as the signed-in user.
 - `staging-no-account`: an Auth0 login that Core refuses (no Vantage user, no account, or no hosted MCP token) returns the client an `access_denied` error from `/callback` instead of connecting. `/callback` logs `OAuth login rejected by Vantage API` with `oauth_core_access:denied`.
-- `staging-reconnect`: disconnecting and reconnecting reuses the issued token without a new consent screen.
+- `staging-reconnect`: disconnecting and reconnecting reuses a token issued under the current policy. A token issued before the policy change requires a new sign-in.
 - `staging-refresh`: a normal `grant_type=refresh_token` request succeeds, rotates the refresh token, and the resulting access token can call a Core-backed tool.
 - `staging-fresh-auth`: **Clear OAuth State** forces a brand-new registration and login.
 - `staging-restore`: staging is redeployed from `main` afterwards.
@@ -44,7 +45,7 @@ Preconditions:
 
 Hosted HTTPS deployments enable CIMD with `global_fetch_strictly_public`. Test the deployed revision directly.
 
-- Before deploying, confirm a read-only tool call succeeds with an existing client on the staging `/mcp` URL. Retry with the same connection after deploying, before clearing any OAuth state.
+- Check a read with an existing client before and after the approved deploy. For a pre-policy grant expect HTTP 401 after rollout, then reconnect with a fresh authorization and confirm the read succeeds. Test refresh only with the new grant.
 - Check that protected resource discovery advertises `https://hosted-mcp-staging.vantage.sh/mcp` and that the authorization server advertises `client_id_metadata_document_supported: true`.
 - Use a fresh client with an HTTPS client ID and check that consent shows the expected client ID domain. Repeat with a dynamically registered client and check that no client ID domain is shown. Complete sign-in and a read-only tool call for each, then check refresh using the procedure above.
 - Keep the HTTPS metadata document available until the refresh check finishes.

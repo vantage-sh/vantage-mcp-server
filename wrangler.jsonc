@@ -30,6 +30,7 @@
         "AUTH0_SCOPE": "openid offline_access email",
         "SENTRY_DSN": "local-dummy",
         "VANTAGE_MCP_TOKEN": "",
+        "MCP_READ_ONLY": false,
         "VANTAGE_API_HOST": "http://localhost:3000",
         "VANTAGE_CONSOLE_URL": "http://localhost:3000",
         "AUTH0_CLIENT_ID": "local-dummy",
@@ -69,6 +70,7 @@
         "SELF_CALLBACK_URL": "https://hosted-mcp-staging.vantage.sh/callback",
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
+        "MCP_READ_ONLY": true,
         "VANTAGE_API_HOST": "https://api.staging.vantage.sh",
         "VANTAGE_CONSOLE_URL": "https://console-staging.vantage.sh",
         "ENVIRONMENT": "staging",
@@ -120,6 +122,7 @@
         "SELF_CALLBACK_URL": "https://mcp.vantage.sh/callback",
         "AUTH0_SCOPE": "openid offline_access email",
         "VANTAGE_MCP_TOKEN": "",
+        "MCP_READ_ONLY": true,
         "VANTAGE_API_HOST": "https://api.vantage.sh",
         "VANTAGE_CONSOLE_URL": "https://console.vantage.sh",
         "ENVIRONMENT": "production",
@@ -128,13 +131,6 @@
         {
           "binding": "OAUTH_KV",
           "id": "aa9945510d56453da98ea1af611e84f3",
-        },
-      ],
-      // Production's namespace predates this config. The v2 creation step is staging-only.
-      "migrations": [
-        {
-          "tag": "retire-vantage-mcp",
-          "deleted_classes": ["VantageMCP"],
         },
       ],
     },

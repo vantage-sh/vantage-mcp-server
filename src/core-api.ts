@@ -1,5 +1,7 @@
 import { withLogTags } from "workers-tagged-logger";
+import { isCurrentGrant } from "./auth/identity";
 import { AGENT_DELEGATION_HEADER } from "./auth/request-router";
+import type { ApiTokenProps, UserProps } from "./auth/types";
 import type { AppEnv } from "./env";
 import { logger } from "./logger";
 import { callApi } from "./shared";
@@ -11,7 +13,10 @@ import type {
   SupportedMethods,
 } from "./utils/vantage-api-types";
 
-export type CoreCredentialProps = { tokenSet?: { accessToken: string }; vantageHeaders?: Record<string, string> };
+export type CoreCredentialProps =
+  | UserProps
+  | ApiTokenProps
+  | { authKind?: never; vantageHeaders: Record<string, string> };
 
 /**
  * Core request headers for validated provider props. The development token
@@ -19,10 +24,15 @@ export type CoreCredentialProps = { tokenSet?: { accessToken: string }; vantageH
  */
 export function coreApiHeaders(
   props: CoreCredentialProps | undefined,
-  env: Pick<AppEnv, "VANTAGE_MCP_TOKEN">
+  env: Pick<AppEnv, "ENVIRONMENT" | "VANTAGE_MCP_TOKEN">
 ): Record<string, string> | undefined {
-  const token = env.VANTAGE_MCP_TOKEN || props?.tokenSet?.accessToken;
-  if (token) return { Authorization: `Bearer ${token}` };
+  if (env.ENVIRONMENT === "development" && env.VANTAGE_MCP_TOKEN) {
+    return { Authorization: `Bearer ${env.VANTAGE_MCP_TOKEN}` };
+  }
+  if (props?.authKind === "api-token" || isCurrentGrant(props)) {
+    const token = props.tokenSet?.accessToken;
+    return token ? { Authorization: `Bearer ${token}` } : undefined;
+  }
   const delegation = props?.vantageHeaders?.[AGENT_DELEGATION_HEADER];
   return delegation?.trim() ? { [AGENT_DELEGATION_HEADER]: delegation } : undefined;
 }

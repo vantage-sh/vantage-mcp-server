@@ -29,6 +29,8 @@ The hosted MCP server uses [Streamable HTTP](https://modelcontextprotocol.io/spe
 
 **Server URL:** `https://mcp.vantage.sh/mcp`
 
+**Hosted access.** Reconnect and sign in again if prompted after the authorization policy update. Use a verified email or your organization's linked enterprise SSO account. The hosted service is configured for read-only access, including API tokens and delegated requests. A connection approved for read-only access keeps that limit until you authorize a new connection.
+
 **Legacy SSE connections:** The `/sse` endpoint was retired on **November 30, 2026**. If your client uses
 `https://mcp.vantage.sh/sse`, update its server URL to `https://mcp.vantage.sh/mcp`, select Streamable HTTP if it asks
 for a transport, then reconnect and sign in.
@@ -242,7 +244,9 @@ cp .dev.vars.example .dev.vars.development
 npm run dev
 ```
 
-Wrangler serves the worker at `http://localhost:8787` (default). Setting `VANTAGE_MCP_TOKEN` bypasses OAuth for local testing.
+Wrangler serves the worker at `http://localhost:8787` (default). The `VANTAGE_MCP_TOKEN` override works only in the development environment.
+
+Set the Worker variable `MCP_READ_ONLY` to boolean `true` to limit hosted calls to read-only tools and GET requests. Only boolean `false` permits writes. Production and staging start read-only. Development permits writes by default. Hosted create and update tools for Billing Rules and Custom Calculations stay disabled in either mode. These settings do not affect local stdio.
 
 ---
 

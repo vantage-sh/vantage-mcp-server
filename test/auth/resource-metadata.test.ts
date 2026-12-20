@@ -163,6 +163,7 @@ describe("CIMD provider integration", () => {
 
 it("shows the CIMD identity domain with escaped client text", async () => {
   const html = await renderConsentScreen({
+    readOnly: false,
     clientId: "https://client.example:8443/metadata.json",
     clientName: "<script>fake</script>",
     clientLogo: "",

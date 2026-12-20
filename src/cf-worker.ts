@@ -108,7 +108,7 @@ function withActiveTrace(request: Request): Request {
 
 const fetchHandler = async (request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Response> => {
   const tracedRequest = withActiveTrace(request);
-  if (env.VANTAGE_MCP_TOKEN) {
+  if (env.ENVIRONMENT === "development" && env.VANTAGE_MCP_TOKEN) {
     // Preserve the local development override, which bypasses OAuth.
     return statelessMcpHandler.fetch(tracedRequest, env, ctx);
   }

@@ -1,4 +1,5 @@
 import { createMcpHandler, McpServer, readRequestBody } from "@modelcontextprotocol/server";
+import { OAUTH_POLICY } from "../auth/types";
 import { logInitializedClient } from "../client-attribution";
 import { type CoreCredentialProps, callCoreApi, coreApiHeaders } from "../core-api";
 import type { AppEnv } from "../env";
@@ -6,8 +7,16 @@ import setupRegisteredResources from "../resources";
 import { serverMeta } from "../shared";
 import { ACCESS_POLICY_TOOL_NAMES, hideAccessPolicyToolsFromNonOwners } from "../tools/access-policies/gating";
 import { AI_USAGE_TOOL_NAMES, hideAIUsageToolsWhenDisabled } from "../tools/ai-usage/gating";
-import { setupRegisteredTools, type ToolCallContext } from "../tools/structure/registerTool";
+import { getRegisteredTool, setupRegisteredTools, type ToolCallContext } from "../tools/structure/registerTool";
 import "../tools";
+
+// Always disabled on the hosted transport, even when other writes are enabled.
+const BLOCKED_TOOLS = new Set([
+  "create-billing-rule",
+  "update-billing-rule",
+  "create-custom-calculation",
+  "update-custom-calculation",
+]);
 
 type McpApiHandler = {
   fetch(request: Request, env: AppEnv, ctx: ExecutionContext): Response | Promise<Response>;
@@ -46,8 +55,14 @@ export const statelessMcpHandler: McpApiHandler = {
     if (new URL(request.url).pathname !== "/mcp") return new Response("Not found", { status: 404 });
     // Capture credentials per HTTP exchange. No principal, server, or transport
     // is cached in module state or stored in a Durable Object.
-    const headers = coreApiHeaders(executionCtx.props as CoreCredentialProps | undefined, env);
-    if (!headers) return new Response("Unauthorized", { status: 401 });
+    const props = executionCtx.props as CoreCredentialProps | undefined;
+    const headers = coreApiHeaders(props, env);
+    if (!headers)
+      return new Response("Unauthorized", {
+        status: 401,
+        headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
+      });
+    const readOnly = env.MCP_READ_ONLY !== false || (props?.authKind === OAUTH_POLICY && props.readOnly !== false);
 
     const parsedBody = await readJsonRpcBody(request);
     const checkOwner = needsToolCheck(parsedBody, ACCESS_POLICY_TOOL_NAMES);
@@ -61,14 +76,25 @@ export const statelessMcpHandler: McpApiHandler = {
         const context: ToolCallContext = {
           env,
           waitUntil: (promise) => executionCtx.waitUntil(promise),
-          callVantageApi: (endpoint, params, method) =>
-            callCoreApi(env, headers, endpoint, params, method, {
+          callVantageApi: (endpoint, params, method) => {
+            // Also enforce at the request boundary if a tool is incorrectly annotated.
+            if (readOnly && method !== "GET") {
+              return Promise.resolve({ ok: false, errors: [{ message: "This connection is read-only." }] });
+            }
+            return callCoreApi(env, headers, endpoint, params, method, {
               transport: "streamable-http",
               client: server.server.getClientVersion(),
               signal: request.signal,
-            }),
+            });
+          },
         };
         const tools = setupRegisteredTools(server, () => context);
+        // Apply to every exchange, including direct calls without a prior listing.
+        for (const [name, tool] of tools) {
+          if (BLOCKED_TOOLS.has(name) || (readOnly && getRegisteredTool(name)?.annotations.readOnly !== true)) {
+            tool.disable();
+          }
+        }
         setupRegisteredResources(server);
         await Promise.all([
           checkOwner && hideAccessPolicyToolsFromNonOwners(tools, context),

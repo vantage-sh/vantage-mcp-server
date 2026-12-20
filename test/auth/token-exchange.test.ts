@@ -1,8 +1,10 @@
 import { GrantType, OAuthError, type TokenExchangeCallbackOptions } from "@cloudflare/workers-oauth-provider";
+import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tokenExchangeCallback } from "../../src/auth/token-exchange";
 
+const verified = { sub: "user-1", email: "member@example.com", email_verified: true };
 const auth0Env = {
   AUTH0_CLIENT_ID: "client-id",
   AUTH0_CLIENT_SECRET: "client-secret",
@@ -18,7 +20,9 @@ function refreshOptions(refreshToken?: string): TokenExchangeCallbackOptions<typ
     grantId: "affected-grant",
     grantType: GrantType.REFRESH_TOKEN,
     props: {
-      claims: { sub: "user-1" },
+      authKind: "oauth-v2",
+      readOnly: true,
+      claims: verified,
       tokenSet: {
         accessToken: "old-access-token",
         accessTokenTTL: 3600,
@@ -32,16 +36,18 @@ function refreshOptions(refreshToken?: string): TokenExchangeCallbackOptions<typ
   };
 }
 
-function mockAuth0(refreshResponse: Response | Error) {
+function mockAuth0(refreshResponse: Response | Error, userInfo = Response.json(verified)) {
   const fetch = vi.fn(async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname === "/.well-known/openid-configuration") {
       return Response.json({
         issuer: "https://auth0.example/",
+        userinfo_endpoint: "https://auth0.example/userinfo",
         authorization_endpoint: "https://auth0.example/authorize",
         token_endpoint: "https://auth0.example/oauth/token",
       });
     }
+    if (url.pathname === "/userinfo") return userInfo;
     if (url.pathname === "/oauth/token") {
       if (refreshResponse instanceof Error) throw refreshResponse;
       return refreshResponse;
@@ -56,7 +62,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("tokenExchangeCallback refresh failures", () => {
+describe("tokenExchangeCallback", () => {
   it("preserves the authorization code access token lifetime", async () => {
     const options = refreshOptions("valid-token");
     options.grantType = GrantType.AUTHORIZATION_CODE;
@@ -121,13 +127,78 @@ describe("tokenExchangeCallback refresh failures", () => {
     });
   });
 
-  it("preserves claims and the previous ID token when a successful refresh omits an ID token", async () => {
+  it.each([GrantType.AUTHORIZATION_CODE, GrantType.REFRESH_TOKEN])(
+    "rejects a legacy grant before %s",
+    async (grantType) => {
+      const options = refreshOptions("valid-token");
+      options.grantType = grantType;
+      delete options.props.authKind;
+      const fetch = mockAuth0(new Response());
+      await expect(tokenExchangeCallback(options)).rejects.toMatchObject({ code: "invalid_grant" });
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { ...verified, sub: "other" },
+    { ...verified, email_verified: false },
+    { ...verified, email_verified: "true" },
+    { ...verified, email: "other@example.com" },
+    { sub: "user-1" },
+  ])("requires fresh matching UserInfo when refresh omits an ID token (%j)", async (info) => {
+    mockAuth0(Response.json({ access_token: "fresh", token_type: "Bearer" }), Response.json(info));
+    await expect(tokenExchangeCallback(refreshOptions("valid-token"))).rejects.toMatchObject({ code: "invalid_grant" });
+  });
+
+  it("rejects a grant whose user does not match its subject", async () => {
+    const options = refreshOptions("valid-token");
+    options.userId = "other";
+    const fetch = mockAuth0(new Response());
+    await expect(tokenExchangeCallback(options)).rejects.toMatchObject({ code: "invalid_grant" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { claims: verified, allowed: true },
+    { claims: { ...verified, sub: "changed" }, allowed: false },
+    { claims: { ...verified, email_verified: false }, allowed: false },
+    { claims: { ...verified, email: "changed@example.com" }, allowed: false },
+  ])("checks the refreshed ID token against the grant ($claims)", async ({ claims, allowed }) => {
+    const { privateKey } = await generateKeyPair("RS256");
+    const idToken = await new SignJWT(claims)
+      .setProtectedHeader({ alg: "RS256" })
+      .setIssuer("https://auth0.example/")
+      .setAudience(auth0Env.AUTH0_CLIENT_ID)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    const fetch = mockAuth0(Response.json({ access_token: "fresh", token_type: "Bearer", id_token: idToken }));
+    const exchange = tokenExchangeCallback(refreshOptions("valid-token"));
+    if (allowed) {
+      await expect(exchange).resolves.toMatchObject({
+        newProps: { claims: verified, readOnly: true, tokenSet: { accessToken: "fresh", idToken } },
+      });
+    } else {
+      await expect(exchange).rejects.toMatchObject({ code: "invalid_grant" });
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails closed without revoking on a temporary UserInfo error", async () => {
+    mockAuth0(Response.json({ access_token: "fresh", token_type: "Bearer" }), new Response(null, { status: 503 }));
+    await expect(tokenExchangeCallback(refreshOptions("valid-token"))).rejects.toMatchObject({
+      code: "temporarily_unavailable",
+    });
+  });
+
+  it("preserves claims only after UserInfo confirms a refresh without an ID token", async () => {
     mockAuth0(Response.json({ access_token: "new-access-token", token_type: "Bearer", expires_in: 1800 }));
 
     await expect(tokenExchangeCallback(refreshOptions("valid-token"))).resolves.toMatchObject({
       accessTokenTTL: 1800,
       newProps: {
-        claims: { sub: "user-1" },
+        claims: verified,
+        readOnly: true,
         tokenSet: {
           accessToken: "new-access-token",
           accessTokenTTL: 1800,

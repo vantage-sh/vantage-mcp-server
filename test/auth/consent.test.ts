@@ -15,6 +15,7 @@ const AUTH_SECRET = "test-secret";
 
 function authRequest(redirectUri: string, clientId = "client-id"): Auth0AuthRequest {
   return {
+    readOnly: false,
     codeChallenge: "challenge",
     codeVerifier: "verifier",
     consentToken: CONSENT_TOKEN,

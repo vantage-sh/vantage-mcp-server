@@ -60,7 +60,12 @@ describe("OAuth refresh endpoint", () => {
       scope: [],
       state: "test-state",
     };
-    const props = { claims: { sub: "user-1" }, tokenSet: { accessToken: "auth0-access", accessTokenTTL: 3600 } };
+    const props = {
+      authKind: "oauth-v2",
+      readOnly: true,
+      claims: { sub: "user-1", email: "member@example.com", email_verified: true },
+      tokenSet: { accessToken: "auth0-access", accessTokenTTL: 3600 },
+    };
     const authorize = async () => {
       const { redirectTo } = await helpers.completeAuthorization({
         metadata: {},

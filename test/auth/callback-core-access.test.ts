@@ -1,6 +1,7 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import { setSignedCookie } from "hono/cookie";
+import * as oauth from "oauth4webapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callback } from "../../src/auth";
 import type { Auth0AuthRequest } from "../../src/auth/types";
@@ -18,13 +19,20 @@ vi.mock("oauth4webapi", () => ({
     id_token: "id-token",
     refresh_token: "refresh-token",
   })),
-  getValidatedIdTokenClaims: vi.fn(() => ({ sub: "google-oauth2|123", email: "someone@example.com" })),
+  getValidatedIdTokenClaims: vi.fn(() => ({
+    sub: "google-oauth2|123",
+    email: "someone@example.com",
+    email_verified: true,
+  })),
+  userInfoRequest: vi.fn(async () => Response.json({ sub: "samlp|corp|member" })),
+  processUserInfoResponse: vi.fn(async (_as, _client, _sub, response) => response.json()),
 }));
 
 const TRANSACTION_STATE = "txn-state";
 const AUTH_SECRET = "test-secret";
 
 const authRequest: Auth0AuthRequest = {
+  readOnly: true,
   codeChallenge: "challenge",
   codeVerifier: "verifier",
   consentToken: "consent-token",
@@ -80,7 +88,10 @@ async function runCallback(core: () => Promise<Response>, extraEnv: Partial<AppE
 }
 
 describe("OAuth callback Core access check", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(oauth.getValidatedIdTokenClaims).mockReset();
+  });
 
   it("completes authorization when Core accepts the Auth0 token", async () => {
     const { fetchMock, provider, location } = await runCallback(async () => Response.json({ email: "x" }));
@@ -90,7 +101,12 @@ describe("OAuth callback Core access check", () => {
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe("Bearer auth0-access-token");
     expect(headers.get("User-Agent")).toMatch(/^vantage-mcp-server\//);
-    expect(provider.completeAuthorization).toHaveBeenCalledOnce();
+    expect(provider.completeAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ authKind: "oauth-v2", readOnly: true }),
+        userId: "google-oauth2|123",
+      })
+    );
     expect(location?.searchParams.get("code")).toBe("mcp-code");
   });
 
@@ -171,12 +187,49 @@ describe("OAuth callback Core access check", () => {
     expect(location?.searchParams.get("error")).toBe("temporarily_unavailable");
   });
 
-  it("skips the check when tools use VANTAGE_MCP_TOKEN", async () => {
+  it.each([false, undefined, "true", 1])("denies email_verified=%j before contacting Core", async (value) => {
+    vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue({
+      sub: "auth0|member",
+      email: "private@example.com",
+      email_verified: value,
+    } as oauth.IDToken);
+    const { fetchMock, provider, location } = await runCallback(async () => Response.json({}));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+    expect(location?.searchParams.get("state")).toBe("client-state");
+    expect(location?.href).not.toContain("private");
+  });
+
+  it.each(["auth0|member", "unknown|member", ""])("denies a missing email for %s", async (sub) => {
+    vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue({ sub } as oauth.IDToken);
+    const { fetchMock, provider } = await runCallback(async () => Response.json({}));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 401])("allows subject-only SSO only with Core approval (%s)", async (status) => {
+    vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue({ sub: "samlp|corp|member" } as oauth.IDToken);
+    const { fetchMock, provider } = await runCallback(async () => Response.json({}, { status }));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(provider.completeAuthorization).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  });
+
+  it("rejects an email-bearing UserInfo response on the subject-only path", async () => {
+    vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue({ sub: "samlp|corp|member" } as oauth.IDToken);
+    vi.mocked(oauth.userInfoRequest).mockResolvedValueOnce(
+      Response.json({ sub: "samlp|corp|member", email: "other@example.com", email_verified: true })
+    );
+    const { fetchMock, location } = await runCallback(async () => Response.json({}));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(location?.searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("checks Core even if the development override is set in production", async () => {
     const { fetchMock, provider } = await runCallback(async () => Response.json({}, { status: 401 }), {
       VANTAGE_MCP_TOKEN: "vntg_tkn_dev",
     } as Partial<AppEnv>);
-
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(provider.completeAuthorization).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
   });
 });
