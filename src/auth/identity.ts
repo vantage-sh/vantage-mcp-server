@@ -1,5 +1,6 @@
 import * as oauth from "oauth4webapi";
 import { OAUTH_POLICY, type UserProps } from "./types";
+import { verificationGet } from "./verification";
 
 type Identity = { sub?: unknown; email?: unknown; email_verified?: unknown };
 
@@ -31,26 +32,24 @@ export async function verifyIdentity(
   client: oauth.Client,
   accessToken: string,
   claims: oauth.IDToken | undefined,
-  previousClaims?: Identity
+  refresh?: { previousClaims: Identity; rotated: boolean }
 ): Promise<"verified" | "denied" | "unavailable"> {
-  const expected = previousClaims ?? claims;
+  const expected = refresh?.previousClaims ?? claims;
   if (typeof expected?.sub !== "string" || !acceptsIdentity(expected)) return "denied";
   if (claims) {
     if (!acceptsIdentity(claims) || claims.sub !== expected.sub || claims.email !== expected.email) return "denied";
     // A matching, validated ID token confirms the grant on refresh. The
     // refreshed API access token may lack permission to call UserInfo.
-    if (previousClaims || claims.email !== undefined) return "verified";
+    if (refresh || claims.email !== undefined) return "verified";
   }
 
   // Check UserInfo for initial subject-only SSO and any refresh without
   // a fresh ID token. Stored claims alone never establish identity.
-  let response: Response;
-  try {
-    response = await oauth.userInfoRequest(as, client, accessToken);
-  } catch {
-    return "unavailable";
-  }
-  if (response.status === 429 || response.status >= 500) return "unavailable";
+  const response = await verificationGet(
+    () => oauth.userInfoRequest(as, client, accessToken),
+    refresh?.rotated ?? false
+  );
+  if (!response || response.status === 429 || response.status >= 500) return "unavailable";
   try {
     const current = await oauth.processUserInfoResponse(as, client, expected.sub, response);
     return acceptsIdentity(current) && current.email === expected.email ? "verified" : "denied";

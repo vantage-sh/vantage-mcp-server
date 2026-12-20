@@ -4,12 +4,11 @@ import { getSignedCookie, setCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
 import type { AppEnv } from "../env";
 import { logger } from "../logger";
-import { vantageUserAgent } from "../shared";
-import { tracer } from "../tracing";
 import { redirectWithOAuthError } from "./error-redirect";
 import { verifyIdentity } from "./identity";
 import { getOidcConfig } from "./oidc";
 import { type Auth0AuthRequest, OAUTH_POLICY, type UserProps } from "./types";
+import { fetchCoreUser } from "./verification";
 
 /**
  * OAuth Callback Endpoint
@@ -139,17 +138,8 @@ const CORE_UNAVAILABLE: CoreRefusal = {
 
 // Error descriptions travel in the client's redirect URL, so they never name the signed-in person.
 async function checkCoreAccess(env: AppEnv, accessToken: string): Promise<CoreRefusal | undefined> {
-  let response: Response;
-  try {
-    response = await tracer.traceFetch(
-      fetch,
-      new URL("/v2/me", env.VANTAGE_API_HOST),
-      { headers: { Authorization: `Bearer ${accessToken}`, "User-Agent": vantageUserAgent } },
-      { env }
-    );
-  } catch {
-    return CORE_UNAVAILABLE;
-  }
+  const response = await fetchCoreUser(env, accessToken);
+  if (!response) return CORE_UNAVAILABLE;
   if (response.ok) return undefined;
 
   if (response.status === 402) {

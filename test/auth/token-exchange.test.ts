@@ -3,6 +3,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tokenExchangeCallback } from "../../src/auth/token-exchange";
+import type { AppEnv } from "../../src/env";
 
 const verified = { sub: "user-1", email: "member@example.com", email_verified: true };
 const enterprise = { sub: "samlp|corp|member" };
@@ -10,7 +11,9 @@ const auth0Env = {
   AUTH0_CLIENT_ID: "client-id",
   AUTH0_CLIENT_SECRET: "client-secret",
   AUTH0_DOMAIN: "auth0.example",
-};
+  VANTAGE_API_HOST: "https://core.example",
+  OTEL_TRACES_SAMPLE_RATE: "0",
+} as unknown as AppEnv;
 
 function refreshOptions(
   refreshToken?: string,
@@ -40,9 +43,10 @@ function refreshOptions(
   };
 }
 
-function mockAuth0(refreshResponse: Response | Error, userInfo = Response.json(verified)) {
-  const fetch = vi.fn(async (input: string | URL | Request) => {
+function mockAuth0(refreshResponse: Response | Error, userInfo = Response.json(verified), core = Response.json({})) {
+  const fetch = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.href === "https://core.example/v2/me") return core;
     if (url.pathname === "/.well-known/openid-configuration") {
       return Response.json({
         issuer: "https://auth0.example/",
@@ -60,6 +64,17 @@ function mockAuth0(refreshResponse: Response | Error, userInfo = Response.json(v
   });
   vi.stubGlobal("fetch", fetch);
   return fetch;
+}
+
+async function signedIdToken(claims: { sub: string }) {
+  const { privateKey } = await generateKeyPair("RS256");
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: "RS256" })
+    .setIssuer("https://auth0.example/")
+    .setAudience(auth0Env.AUTH0_CLIENT_ID)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
 }
 
 afterEach(() => {
@@ -171,14 +186,7 @@ describe("tokenExchangeCallback", () => {
     { granted: enterprise, claims: { sub: "samlp|corp|other" }, allowed: false },
     { granted: enterprise, claims: { ...verified, sub: enterprise.sub }, allowed: false },
   ])("checks refreshed ID tokens without UserInfo ($claims)", async ({ granted, claims, allowed }) => {
-    const { privateKey } = await generateKeyPair("RS256");
-    const idToken = await new SignJWT(claims)
-      .setProtectedHeader({ alg: "RS256" })
-      .setIssuer("https://auth0.example/")
-      .setAudience(auth0Env.AUTH0_CLIENT_ID)
-      .setIssuedAt()
-      .setExpirationTime("5m")
-      .sign(privateKey);
+    const idToken = await signedIdToken(claims);
     const fetch = mockAuth0(
       Response.json({ access_token: "fresh", token_type: "Bearer", id_token: idToken }),
       new Response(null, { status: 401 })
@@ -188,10 +196,50 @@ describe("tokenExchangeCallback", () => {
       await expect(exchange).resolves.toMatchObject({
         newProps: { claims: granted, readOnly: true, tokenSet: { accessToken: "fresh", idToken } },
       });
+      const [url, init] = fetch.mock.calls[2];
+      expect(String(url)).toBe("https://core.example/v2/me");
+      const headers = new Headers(init?.headers);
+      expect(headers.get("authorization")).toBe("Bearer fresh");
+      expect(headers.get("user-agent")).toMatch(/^vantage-mcp-server\//);
     } else {
       await expect(exchange).rejects.toMatchObject({ code: "invalid_grant" });
     }
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(allowed ? 3 : 2);
+  });
+
+  it.each([verified, enterprise])(
+    "rejects a matching ID token when Core refuses the new bearer ($sub)",
+    async (claims) => {
+      mockAuth0(
+        Response.json({ access_token: "fresh", token_type: "Bearer", id_token: await signedIdToken(claims) }),
+        Response.json(claims),
+        new Response(null, { status: 401 })
+      );
+      await expect(tokenExchangeCallback(refreshOptions("valid-token", claims))).rejects.toMatchObject({
+        code: "invalid_grant",
+      });
+    }
+  );
+
+  it("leaves a non-rotated grant retryable when Core is unavailable", async () => {
+    mockAuth0(
+      Response.json({ access_token: "fresh", token_type: "Bearer" }),
+      Response.json(verified),
+      new Response(null, { status: 503 })
+    );
+    await expect(tokenExchangeCallback(refreshOptions("valid-token"))).rejects.toMatchObject({
+      code: "temporarily_unavailable",
+      statusCode: 503,
+    });
+  });
+
+  it("respects a backoff response after rotation without replaying either request", async () => {
+    const fetch = mockAuth0(
+      Response.json({ access_token: "fresh", refresh_token: "replacement", token_type: "Bearer" }),
+      new Response(null, { status: 503, headers: { "Retry-After": "30" } })
+    );
+    await expect(tokenExchangeCallback(refreshOptions("valid-token"))).rejects.toMatchObject({ code: "invalid_grant" });
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("requires fresh UserInfo for a subject-only grant when refresh omits the ID token", async () => {
