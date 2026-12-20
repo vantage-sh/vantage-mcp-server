@@ -417,6 +417,8 @@ const restrictedCalls = [
   { name: "create-custom-calculation", arguments: { title: "Test", filter: { filter: "", usage_unit: null } } },
   { name: "update-custom-calculation", arguments: { custom_calculation_token: "cstm_clcltn_123", title: "Test" } },
 ];
+const getCanvas = { name: "get-canvas", arguments: { canvas_token: "cnvs_abc123" } };
+const folder = { name: "create-folder", arguments: { title: "Test", type: "CostFolder" } };
 
 it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %s", async (kind) => {
   const { env, provider, issueToken } = authFixture();
@@ -432,7 +434,6 @@ it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %
   });
   try {
     await client.connect(transport);
-    const folder = { name: "create-folder", arguments: { title: "Test", type: "CostFolder" } };
     // Direct invocation must fail even without listing first.
     for (const call of restrictedCalls) await expect(client.callTool(call)).rejects.toMatchObject({ code: -32602 });
     expect(core).not.toHaveBeenCalled();
@@ -441,11 +442,15 @@ it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %
     expect(names).toContain("list-billing-rules");
     expect(names).toContain("list-custom-calculations");
     expect(names).toContain(folder.name);
+    expect(names).toContain(getCanvas.name);
+    await expect(client.callTool(getCanvas)).resolves.toMatchObject({ isError: false });
     await expect(client.callTool(folder)).resolves.toMatchObject({ isError: false });
 
     env.MCP_READ_ONLY = true;
     core.mockClear();
     await expect(client.callTool(folder)).rejects.toMatchObject({ code: -32602 });
+    // A detail GET would touch even a stale Canvas and reactivate scheduled refresh.
+    await expect(client.callTool(getCanvas)).rejects.toMatchObject({ code: -32602 });
     expect(core).not.toHaveBeenCalled();
     // Even an incorrectly annotated tool cannot send a write to Core.
     const annotations = getRegisteredTool(folder.name)!.annotations;
@@ -462,6 +467,9 @@ it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %
     const { tools } = await client.listTools();
     expect(tools.length).toBeGreaterThan(0);
     expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
+    expect(tools.map((tool) => tool.name)).not.toContain(getCanvas.name);
+    expect(tools.map((tool) => tool.name)).toContain("list-canvases");
+    await expect(client.callTool({ name: "list-canvases", arguments: {} })).resolves.toMatchObject({ isError: false });
     await expect(client.callTool({ name: "get-myself", arguments: {} })).resolves.toMatchObject({ isError: false });
   } finally {
     await client.close();
@@ -472,7 +480,7 @@ it("rejects old access tokens and preserves read-only OAuth consent after the sw
   const { env, provider, issueToken } = authFixture();
   const core = vi.fn();
   vi.stubGlobal("fetch", core);
-  const call = (token: string) =>
+  const call = (token: string, params: typeof folder | typeof getCanvas = folder) =>
     provider.fetch(
       new Request("https://mcp.example/mcp", {
         method: "POST",
@@ -485,7 +493,7 @@ it("rejects old access tokens and preserves read-only OAuth consent after the sw
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "create-folder", arguments: { title: "Test", type: "CostFolder" } },
+          params,
         }),
       }),
       env,
@@ -494,8 +502,11 @@ it("rejects old access tokens and preserves read-only OAuth consent after the sw
   const legacy = await call(await issueToken("legacy", { legacy: true }));
   expect(legacy.status).toBe(401);
   expect(legacy.headers.get("WWW-Authenticate")).toContain("invalid_token");
-  const limited = await call(await issueToken("limited", { readOnly: true }));
+  const token = await issueToken("limited", { readOnly: true });
+  const limited = await call(token);
   expect(await limited.text()).toContain("-32602");
+  const canvas = await call(token, getCanvas);
+  expect(await canvas.text()).toContain("-32602");
   expect(core).not.toHaveBeenCalled();
 });
 

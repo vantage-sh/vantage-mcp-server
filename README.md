@@ -248,6 +248,8 @@ Wrangler serves the worker at `http://localhost:8787` (default). The `VANTAGE_MC
 
 Set the Worker variable `MCP_READ_ONLY` to boolean `true` to limit hosted calls to read-only tools and GET requests. Only boolean `false` permits writes. Production and staging start read-only. Development permits writes by default. Hosted create and update tools for Billing Rules and Custom Calculations stay disabled in either mode. These settings do not affect local stdio.
 
+Read-only connections can list Canvases. They cannot call `get-canvas` because opening a Canvas updates its last-viewed time and can resume scheduled refreshes.
+
 ---
 
 ## Running Evals

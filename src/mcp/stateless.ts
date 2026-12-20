@@ -77,8 +77,8 @@ export const statelessMcpHandler: McpApiHandler = {
           env,
           waitUntil: (promise) => executionCtx.waitUntil(promise),
           callVantageApi: (endpoint, params, method) => {
-            // Also enforce at the request boundary if a tool is incorrectly annotated.
-            if (readOnly && method !== "GET") {
+            // A Canvas detail GET updates last_viewed_at and can restart scheduled refreshes.
+            if (readOnly && (method !== "GET" || endpoint.startsWith("/v2/canvases/"))) {
               return Promise.resolve({ ok: false, errors: [{ message: "This connection is read-only." }] });
             }
             return callCoreApi(env, headers, endpoint, params, method, {
@@ -91,7 +91,10 @@ export const statelessMcpHandler: McpApiHandler = {
         const tools = setupRegisteredTools(server, () => context);
         // Apply to every exchange, including direct calls without a prior listing.
         for (const [name, tool] of tools) {
-          if (BLOCKED_TOOLS.has(name) || (readOnly && getRegisteredTool(name)?.annotations.readOnly !== true)) {
+          if (
+            BLOCKED_TOOLS.has(name) ||
+            (readOnly && (name === "get-canvas" || getRegisteredTool(name)?.annotations.readOnly !== true))
+          ) {
             tool.disable();
           }
         }
