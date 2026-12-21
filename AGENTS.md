@@ -31,6 +31,12 @@ These are easy to violate by copying a neighbor. The skills show the full patter
 - **`MCPUserError` constructor takes a plain object.** `new MCPUserError({ errors: response.errors })` for upstream failures; `new MCPUserError({ errors: [{ message: "..." }] })` for cross-field validation. Do not pass an `Error`.
 - **Vantage client types are the source of truth** for request/response shape (`RequestBodyForPathAndMethod` / `ResponseBodyForPathAndMethod` from `@vantage-sh/vantage-client`). When the zod-inferred type does not line up, cast at the `callVantageApi` site — see `recommendation-views/create-recommendation-view.ts`, `cost-reports/create-cost-report.ts`, `cost-providers/get-cost-provider-accounts.ts`.
 
+## Public contributions
+
+This repository is public. Describe user-visible behavior, expected outcomes, and test coverage. Do not publish private backend authentication mechanics, internal security controls, incident-specific findings, or customer details. This applies to documentation, skills, code comments, test fixtures, commit messages, PR descriptions, review comments, and attachments.
+
+Use synthetic examples. Check screenshots, logs, and diffs for sensitive details before sharing. Keep security rationale and investigation evidence in the private issue tracker. State any verification gaps publicly without disclosing sensitive details.
+
 ## Verification before PR
 
 **CI runs** (`.github/workflows/test.yml`): TypeScript check, Biome lint, Vitest (with coverage), commitlint on non-`main` branches except Dependabot. Evals and end-to-end verification are **not** in CI.
