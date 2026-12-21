@@ -37,7 +37,7 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
   } catch {
     return c.text("Invalid transaction state or session expired", 400);
   }
-  if (auth0AuthRequest.transactionState !== stateParam) {
+  if (auth0AuthRequest.policy !== OAUTH_POLICY || auth0AuthRequest.transactionState !== stateParam) {
     return c.text("Invalid transaction state or session expired", 400);
   }
 
@@ -105,8 +105,6 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
     },
     props: {
       authKind: OAUTH_POLICY,
-      // Relaxing the emergency switch must never expand an existing consent.
-      readOnly: auth0AuthRequest.readOnly !== false || c.env.MCP_READ_ONLY !== false,
       claims,
       tokenSet: {
         accessToken: result.access_token,

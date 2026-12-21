@@ -1,6 +1,5 @@
-// Widen literals generated from the development bindings for deployed Workers.
-export type AppEnv = Omit<Env, "ENVIRONMENT" | "MCP_READ_ONLY"> & {
-  MCP_READ_ONLY: boolean;
+// Omit the ENVIRONMENT that is hardcoded into the Wrangler config
+export type AppEnv = Omit<Env, "ENVIRONMENT"> & {
   ENVIRONMENT: "development" | "staging" | "production";
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
   OTEL_EXPORTER_OTLP_HEADERS?: string;

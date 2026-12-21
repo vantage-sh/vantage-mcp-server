@@ -13,7 +13,7 @@ import {
 import { renderConsentScreen } from "./consent-screen";
 import { redirectWithOAuthError } from "./error-redirect";
 import { getOidcConfig } from "./oidc";
-import type { Auth0AuthRequest } from "./types";
+import { type Auth0AuthRequest, OAUTH_POLICY } from "./types";
 
 /**
  * OAuth Authorization Endpoint
@@ -47,7 +47,7 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
 
   // We will persist everything in a cookie.
   const auth0AuthRequest: Auth0AuthRequest = {
-    readOnly: c.env.MCP_READ_ONLY !== false,
+    policy: OAUTH_POLICY,
     codeChallenge: await oauth.calculatePKCECodeChallenge(codeVerifier),
     codeVerifier,
     consentToken,
@@ -91,7 +91,6 @@ export async function authorize(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER
   // Render the consent screen with CSRF protection
   return c.html(
     renderConsentScreen({
-      readOnly: auth0AuthRequest.readOnly,
       clientId: mcpClientAuthRequest.clientId,
       clientLogo,
       clientName,
@@ -138,7 +137,7 @@ export async function confirmConsent(c: Context<{ Bindings: AppEnv & { OAUTH_PRO
   } catch {
     return c.text("Invalid or expired transaction", 400);
   }
-  if (auth0AuthRequest.transactionState !== transactionState) {
+  if (auth0AuthRequest.policy !== OAUTH_POLICY || auth0AuthRequest.transactionState !== transactionState) {
     return c.text("Invalid transaction state", 400);
   }
 

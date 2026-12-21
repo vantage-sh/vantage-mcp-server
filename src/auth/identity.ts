@@ -20,7 +20,6 @@ export function isCurrentGrant(
 ): props is UserProps {
   return (
     props?.authKind === OAUTH_POLICY &&
-    typeof props.readOnly === "boolean" &&
     typeof props.tokenSet?.accessToken === "string" &&
     !!props.tokenSet.accessToken.trim() &&
     acceptsIdentity(props.claims)

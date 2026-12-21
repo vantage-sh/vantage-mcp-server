@@ -4,7 +4,7 @@ import { setSignedCookie } from "hono/cookie";
 import * as oauth from "oauth4webapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callback } from "../../src/auth";
-import type { Auth0AuthRequest } from "../../src/auth/types";
+import { type Auth0AuthRequest, OAUTH_POLICY } from "../../src/auth/types";
 import type { AppEnv } from "../../src/env";
 
 vi.mock("cloudflare:workers", () => ({ env: {} }));
@@ -32,7 +32,7 @@ const TRANSACTION_STATE = "txn-state";
 const AUTH_SECRET = "test-secret";
 
 const authRequest: Auth0AuthRequest = {
-  readOnly: true,
+  policy: OAUTH_POLICY,
   codeChallenge: "challenge",
   codeVerifier: "verifier",
   consentToken: "consent-token",
@@ -47,10 +47,10 @@ const authRequest: Auth0AuthRequest = {
   transactionState: TRANSACTION_STATE,
 };
 
-async function signedCookie(): Promise<string> {
+async function signedCookie(request: Partial<Auth0AuthRequest>): Promise<string> {
   const app = new Hono();
   app.get("/", async (c) => {
-    await setSignedCookie(c, `auth0_req_${TRANSACTION_STATE}`, btoa(JSON.stringify(authRequest)), AUTH_SECRET, {
+    await setSignedCookie(c, `auth0_req_${TRANSACTION_STATE}`, btoa(JSON.stringify(request)), AUTH_SECRET, {
       path: "/",
     });
     return c.text("ok");
@@ -59,7 +59,11 @@ async function signedCookie(): Promise<string> {
   return (response.headers.get("set-cookie") ?? "").split(";")[0];
 }
 
-async function runCallback(core: () => Promise<Response>, extraEnv: Partial<AppEnv> = {}) {
+async function runCallback(
+  core: () => Promise<Response>,
+  extraEnv: Partial<AppEnv> = {},
+  request: Partial<Auth0AuthRequest> = authRequest
+) {
   const fetchMock = vi.fn(core);
   vi.stubGlobal("fetch", fetchMock);
   const provider = {
@@ -70,7 +74,7 @@ async function runCallback(core: () => Promise<Response>, extraEnv: Partial<AppE
   app.get("/callback", callback);
   const response = await app.request(
     `https://mcp.example/callback?state=${TRANSACTION_STATE}&code=auth0-code`,
-    { headers: { Cookie: await signedCookie() } },
+    { headers: { Cookie: await signedCookie(request) } },
     {
       AUTH0_CLIENT_ID: "auth0-client",
       AUTH0_CLIENT_SECRET: AUTH_SECRET,
@@ -103,11 +107,25 @@ describe("OAuth callback Core access check", () => {
     expect(headers.get("User-Agent")).toMatch(/^vantage-mcp-server\//);
     expect(provider.completeAuthorization).toHaveBeenCalledWith(
       expect.objectContaining({
-        props: expect.objectContaining({ authKind: "oauth-v2", readOnly: true }),
+        props: expect.objectContaining({ authKind: OAUTH_POLICY }),
         userId: "google-oauth2|123",
       })
     );
     expect(location?.searchParams.get("code")).toBe("mcp-code");
+  });
+
+  it("rejects a pending login started under the previous consent policy", async () => {
+    const { provider, fetchMock, response } = await runCallback(
+      async () => Response.json({}),
+      {},
+      {
+        ...authRequest,
+        policy: undefined,
+      }
+    );
+    expect(response.status).toBe(400);
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rejects the login when Core refuses the Auth0 token, without naming the person", async () => {

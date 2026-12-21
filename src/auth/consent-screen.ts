@@ -4,7 +4,6 @@ import { html } from "hono/html";
  * Renders the consent screen HTML
  */
 export function renderConsentScreen({
-  readOnly,
   clientId,
   clientName,
   // clientLogo, // TODO: Implement logo display
@@ -17,7 +16,6 @@ export function renderConsentScreen({
   transactionState,
   consentToken,
 }: {
-  readOnly: boolean;
   clientId?: string;
   clientName: string;
   clientLogo: string;
@@ -308,11 +306,7 @@ export function renderConsentScreen({
 
             <ul class="scope-list">
               <li>Read cloud cost, usage, and organization data you can access</li>
-              ${
-                readOnly
-                  ? html`<li>This connection is read-only</li>`
-                  : html`<li>Create, change, and delete Vantage resources, where your account allows it</li>`
-              }
+              <li>Create, change, and delete Vantage resources, where your account allows it</li>
             </ul>
 
             <p class="description">

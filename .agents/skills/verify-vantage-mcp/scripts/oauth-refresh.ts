@@ -5,19 +5,17 @@ import {
   type OAuthTokens,
   refreshAuthorization,
 } from "@modelcontextprotocol/client";
-import { readOAuthContext, smoke } from "./mcp-client";
+import { smoke } from "./mcp-client";
 import { argumentsFor, fatal, privateJson, Report, readRun, savePrivate, timeout } from "./support";
 
 async function main(): Promise<number> {
   const { values, positionals } = argumentsFor({
     "credentials-file": { type: "string" },
     "resource-path": { type: "string" },
-    "login-kind": { type: "string" },
   });
   if (values.help) {
-    console.log(`Usage: npx tsx oauth-refresh.ts <run-dir> --credentials-file PATH [--resource-path /mcp] [--login-kind verified-email|subject-only-sso]
+    console.log(`Usage: npx tsx oauth-refresh.ts <run-dir> --credentials-file PATH [--resource-path /mcp]
 Private input JSON (permissions 600): {"client":{"client_id":"..."},"tokens":{"refresh_token":"..."}}
-With --login-kind, include a working access_token to compare get-myself before and after refresh.
 Optional resource must match the selected resource URL. Obtain credentials through the approved real OAuth flow.
 Makes one refresh attempt, saves rotated credentials under state/, and calls the matching transport. Does not deploy or log in.`);
     return 0;
@@ -40,16 +38,6 @@ Makes one refresh attempt, saves rotated credentials under state/, and calls the
     const resource = new URL(path, run.base);
     if (input.resource && input.resource !== resource.href)
       throw new Error("Credential resource does not match the selected transport");
-    const loginKind = values["login-kind"];
-    let beforeRefresh: Awaited<ReturnType<typeof readOAuthContext>> | undefined;
-    if (loginKind !== undefined) {
-      if (loginKind !== "verified-email" && loginKind !== "subject-only-sso") throw new Error("Unknown login kind");
-      if (!input.tokens.access_token) throw new Error("Comparing account context requires a current access_token");
-      report.evidence.loginKind = loginKind;
-      beforeRefresh = await readOAuthContext(run, input.tokens.access_token);
-      report.check("get-myself-before-refresh", true);
-      report.skip("same-core-user", "Confirm the same user in Core audit records. get-myself has no stable user ID.");
-    }
     const boundedFetch: typeof fetch = (url, init) =>
       fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeout) });
     const metadata = await discoverAuthorizationServerMetadata(run.base, { fetchFn: boundedFetch });
@@ -96,7 +84,6 @@ Makes one refresh attempt, saves rotated credentials under state/, and calls the
       !!tokens.refresh_token && tokens.refresh_token !== input.tokens.refresh_token
     );
     await smoke(run, report, {
-      beforeRefresh,
       transports: ["http"],
       expect: "success",
       headers: {

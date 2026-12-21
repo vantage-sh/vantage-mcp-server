@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { setSignedCookie } from "hono/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirmConsent } from "../../src/auth";
-import type { Auth0AuthRequest } from "../../src/auth/types";
+import { type Auth0AuthRequest, OAUTH_POLICY } from "../../src/auth/types";
 import type { AppEnv } from "../../src/env";
 
 vi.mock("cloudflare:workers", () => ({ env: {} }));
@@ -15,7 +15,7 @@ const AUTH_SECRET = "test-secret";
 
 function authRequest(redirectUri: string, clientId = "client-id"): Auth0AuthRequest {
   return {
-    readOnly: false,
+    policy: OAUTH_POLICY,
     codeChallenge: "challenge",
     codeVerifier: "verifier",
     consentToken: CONSENT_TOKEN,

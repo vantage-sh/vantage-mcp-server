@@ -3,6 +3,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { tokenExchangeCallback } from "../../src/auth/token-exchange";
+import { OAUTH_POLICY } from "../../src/auth/types";
 import type { AppEnv } from "../../src/env";
 
 const verified = { sub: "user-1", email: "member@example.com", email_verified: true };
@@ -27,8 +28,7 @@ function refreshOptions(
     grantId: "affected-grant",
     grantType: GrantType.REFRESH_TOKEN,
     props: {
-      authKind: "oauth-v2",
-      readOnly: true,
+      authKind: OAUTH_POLICY,
       claims,
       tokenSet: {
         accessToken: "old-access-token",
@@ -151,9 +151,11 @@ describe("tokenExchangeCallback", () => {
     async (grantType) => {
       const options = refreshOptions("valid-token");
       options.grantType = grantType;
-      delete options.props.authKind;
       const fetch = mockAuth0(new Response());
-      await expect(tokenExchangeCallback(options)).rejects.toMatchObject({ code: "invalid_grant" });
+      for (const authKind of [undefined, "oauth-v2"]) {
+        options.props.authKind = authKind;
+        await expect(tokenExchangeCallback(options)).rejects.toMatchObject({ code: "invalid_grant" });
+      }
       expect(fetch).not.toHaveBeenCalled();
     }
   );
@@ -194,7 +196,7 @@ describe("tokenExchangeCallback", () => {
     const exchange = tokenExchangeCallback(refreshOptions("valid-token", granted));
     if (allowed) {
       await expect(exchange).resolves.toMatchObject({
-        newProps: { claims: granted, readOnly: true, tokenSet: { accessToken: "fresh", idToken } },
+        newProps: { claims: granted, authKind: OAUTH_POLICY, tokenSet: { accessToken: "fresh", idToken } },
       });
       const [url, init] = fetch.mock.calls[2];
       expect(String(url)).toBe("https://core.example/v2/me");
@@ -269,7 +271,7 @@ describe("tokenExchangeCallback", () => {
       accessTokenTTL: 1800,
       newProps: {
         claims: verified,
-        readOnly: true,
+        authKind: OAUTH_POLICY,
         tokenSet: {
           accessToken: "new-access-token",
           accessTokenTTL: 1800,
