@@ -1,13 +1,12 @@
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import type { JWTPayload } from "jose";
 
-// Only the callback writes this marker into provider-encrypted props. Never
-// upgrade old authorizations at code exchange, refresh, or tool dispatch.
-export const OAUTH_POLICY = "oauth-v2";
+// Bind the signed consent transaction and the resulting grant to the same permissions.
+// Earlier grants may only authorize reads and must go through consent again.
+export const OAUTH_POLICY = "oauth-v3";
 
 export type UserProps = {
   authKind: typeof OAUTH_POLICY;
-  readOnly: boolean;
   claims: JWTPayload;
   tokenSet: {
     accessToken: string;
@@ -23,7 +22,7 @@ export type ApiTokenProps = {
 };
 
 export type Auth0AuthRequest = {
-  readOnly: boolean;
+  policy: typeof OAUTH_POLICY;
   mcpAuthRequest: AuthRequest;
   codeVerifier: string;
   codeChallenge: string;

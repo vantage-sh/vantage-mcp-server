@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { loopback, type Report, type Run, repoRoot, timeout } from "./support";
@@ -18,22 +17,6 @@ export function coreIdentity(result: ToolResult) {
     workspaces: workspaces.sort(),
     isAccountOwner: me.is_account_owner,
   };
-}
-
-// get-myself exposes account context, not a unique Vantage user identifier.
-export async function readOAuthContext(run: Run, accessToken: string) {
-  const client = new Client({ name: "verify-vantage-mcp", version: "2" });
-  const transport = new StreamableHTTPClientTransport(new URL("/mcp", run.base), {
-    requestInit: { headers: { Authorization: `Bearer ${accessToken}` } },
-  });
-  try {
-    await client.connect(transport, { timeout });
-    const context = coreIdentity(await client.callTool({ name: "get-myself", arguments: {} }, { timeout }));
-    if (!context) throw new Error("get-myself failed before refresh");
-    return context;
-  } finally {
-    await client.close();
-  }
 }
 
 export function toolJson(result: ToolResult): Record<string, unknown> {
@@ -105,7 +88,6 @@ export async function smoke(
     token?: string;
     expect: "success" | "core-error";
     mutate?: boolean;
-    beforeRefresh?: Awaited<ReturnType<typeof readOAuthContext>>;
   }
 ): Promise<void> {
   if (options.mutate) assertMutationTarget(run);
@@ -186,8 +168,6 @@ export async function smoke(
       } else {
         const identity = coreIdentity(myself);
         report.check(`${name}-authenticated-read`, !!identity);
-        if (options.beforeRefresh)
-          report.check("refresh-same-workspaces-and-role", isDeepStrictEqual(identity, options.beforeRefresh));
         report.check(`${name}-workspaces`, !workspaces.isError && Array.isArray(toolJson(workspaces).workspaces));
         report.check(
           `${name}-owner-gating`,

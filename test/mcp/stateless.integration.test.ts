@@ -10,11 +10,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { unstable_readConfig } from "wrangler";
 import { resolveVantageToken } from "../../src/auth/external-token";
 import { createAuthRouter } from "../../src/auth/request-router";
+import { OAUTH_POLICY } from "../../src/auth/types";
 import type { AppEnv } from "../../src/env";
 import { logger } from "../../src/logger";
 import { statelessMcpHandler } from "../../src/mcp/stateless";
 import { AI_USAGE_TOOL_NAMES } from "../../src/tools/ai-usage/gating";
-import { getRegisteredTool } from "../../src/tools/structure/registerTool";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -51,7 +51,6 @@ function authFixture() {
   const env = {
     VANTAGE_API_HOST: "https://api.example",
     ENVIRONMENT: "staging",
-    MCP_READ_ONLY: false,
     OAUTH_KV: makeKv(),
   } as unknown as AppEnv;
   const options: OAuthProviderOptions<AppEnv> = {
@@ -64,7 +63,7 @@ function authFixture() {
   };
   const provider = createAuthRouter(new OAuthProvider(options), statelessMcpHandler);
   const helpers = getOAuthApi(options, env);
-  async function issueToken(upstreamToken: string, { legacy = false, readOnly = false } = {}) {
+  async function issueToken(upstreamToken: string, authKind: string | null = OAUTH_POLICY) {
     const client = await helpers.createClient({
       redirectUris: ["http://localhost/callback"],
       tokenEndpointAuthMethod: "none",
@@ -76,7 +75,7 @@ function authFixture() {
       revokeExistingGrants: false,
       scope: [],
       props: {
-        ...(legacy ? {} : { authKind: "oauth-v2", readOnly }),
+        authKind: authKind ?? undefined,
         claims: { sub: upstreamToken, email: "member@example.com", email_verified: true },
         tokenSet: { accessToken: upstreamToken },
       },
@@ -410,16 +409,17 @@ it("keeps other paths unavailable even with the development token override", asy
   expect(response.status).toBe(404);
 });
 
-const restrictedCalls = [
+const folder = { name: "create-folder", arguments: { title: "Test", type: "CostFolder" } };
+const writeCalls = [
+  folder,
   { name: "create-billing-rule", arguments: { type: "exclusion", title: "Test", charge_type: "Support" } },
   { name: "update-billing-rule", arguments: { billing_rule_token: "bllng_rule_123", title: "Test" } },
   { name: "create-custom-calculation", arguments: { title: "Test", filter: { filter: "", usage_unit: null } } },
   { name: "update-custom-calculation", arguments: { custom_calculation_token: "cstm_clcltn_123", title: "Test" } },
 ];
 const getCanvas = { name: "get-canvas", arguments: { canvas_token: "cnvs_abc123" } };
-const folder = { name: "create-folder", arguments: { title: "Test", type: "CostFolder" } };
 
-it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %s", async (kind) => {
+it.each(["oauth", "api-token", "delegation"])("lists and calls hosted read and write tools with %s", async (kind) => {
   const { env, provider, issueToken } = authFixture();
   const headers = new Headers();
   if (kind === "delegation") headers.set("X-Vantage-Agent-Delegation", "agent");
@@ -433,41 +433,17 @@ it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %
   });
   try {
     await client.connect(transport);
-    // Direct invocation must fail even without listing first.
-    for (const call of restrictedCalls) await expect(client.callTool(call)).rejects.toMatchObject({ code: -32602 });
-    expect(core).not.toHaveBeenCalled();
+    for (const call of writeCalls) {
+      await expect(client.callTool(call)).resolves.toMatchObject({ isError: false });
+    }
+    expect(core).toHaveBeenCalledTimes(writeCalls.length);
     const names = (await client.listTools()).tools.map((t) => t.name);
-    for (const call of restrictedCalls) expect(names).not.toContain(call.name);
+    for (const call of writeCalls) expect(names).toContain(call.name);
     expect(names).toContain("list-billing-rules");
     expect(names).toContain("list-custom-calculations");
-    expect(names).toContain(folder.name);
     expect(names).toContain(getCanvas.name);
     await expect(client.callTool(getCanvas)).resolves.toMatchObject({ isError: false });
-    await expect(client.callTool(folder)).resolves.toMatchObject({ isError: false });
 
-    env.MCP_READ_ONLY = true;
-    core.mockClear();
-    await expect(client.callTool(folder)).rejects.toMatchObject({ code: -32602 });
-    // A detail GET would touch even a stale Canvas and reactivate scheduled refresh.
-    await expect(client.callTool(getCanvas)).rejects.toMatchObject({ code: -32602 });
-    expect(core).not.toHaveBeenCalled();
-    // Even an incorrectly annotated tool cannot send a write to Core.
-    const annotations = getRegisteredTool(folder.name)!.annotations;
-    const original = annotations.readOnly;
-    try {
-      annotations.readOnly = true;
-      const result = await client.callTool(folder);
-      expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain("This connection is read-only.");
-      expect(core).not.toHaveBeenCalled();
-    } finally {
-      annotations.readOnly = original;
-    }
-    const { tools } = await client.listTools();
-    expect(tools.length).toBeGreaterThan(0);
-    expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
-    expect(tools.map((tool) => tool.name)).not.toContain(getCanvas.name);
-    expect(tools.map((tool) => tool.name)).toContain("list-canvases");
     await expect(client.callTool({ name: "list-canvases", arguments: {} })).resolves.toMatchObject({ isError: false });
     await expect(client.callTool({ name: "get-myself", arguments: {} })).resolves.toMatchObject({ isError: false });
   } finally {
@@ -475,41 +451,25 @@ it.each(["oauth", "api-token", "delegation"])("enforces hosted tool policy for %
   }
 });
 
-it("rejects old access tokens and preserves read-only OAuth consent after the switch is off", async () => {
+it.each([null, "oauth-v2"])("rejects an access token from an earlier consent policy (%s)", async (authKind) => {
   const { env, provider, issueToken } = authFixture();
   const core = vi.fn();
   vi.stubGlobal("fetch", core);
-  const call = (token: string, params: typeof folder | typeof getCanvas = folder) =>
-    provider.fetch(
-      new Request("https://mcp.example/mcp", {
-        method: "POST",
-        headers: {
-          Accept: "application/json, text/event-stream",
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params,
-        }),
-      }),
-      env,
-      executionContext()
-    );
-  const legacy = await call(await issueToken("legacy", { legacy: true }));
-  expect(legacy.status).toBe(401);
-  expect(legacy.headers.get("WWW-Authenticate")).toContain("invalid_token");
-  const token = await issueToken("limited", { readOnly: true });
-  const limited = await call(token);
-  expect(await limited.text()).toContain("-32602");
-  const canvas = await call(token, getCanvas);
-  expect(await canvas.text()).toContain("-32602");
+  const token = await issueToken("legacy", authKind);
+  const response = await provider.fetch(
+    new Request("https://mcp.example/mcp", {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: folder }),
+    }),
+    env,
+    executionContext()
+  );
+  expect(response.status).toBe(401);
+  expect(response.headers.get("WWW-Authenticate")).toContain("invalid_token");
   expect(core).not.toHaveBeenCalled();
-});
-
-it.each(["staging", "production"])("keeps %s read-only at rollout", (env) => {
-  const config = unstable_readConfig({ config: "wrangler.jsonc", env }, { hideWarnings: true });
-  expect(config.vars.MCP_READ_ONLY).toBe(true);
 });

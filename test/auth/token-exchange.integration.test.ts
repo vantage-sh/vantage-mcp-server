@@ -2,6 +2,7 @@ import OAuthProvider, { getOAuthApi, type OAuthProviderOptions } from "@cloudfla
 import * as oauth from "oauth4webapi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tokenExchangeCallback } from "../../src/auth/token-exchange";
+import { OAUTH_POLICY } from "../../src/auth/types";
 import type { AppEnv } from "../../src/env";
 
 const auth0Env = {
@@ -66,8 +67,7 @@ describe("OAuth refresh endpoint", () => {
       state: "test-state",
     };
     const props = {
-      authKind: "oauth-v2",
-      readOnly: true,
+      authKind: OAUTH_POLICY,
       claims: { sub: "user-1", email: "member@example.com", email_verified: true },
       tokenSet: { accessToken: "auth0-access", accessTokenTTL: 3600, refreshToken },
     };
