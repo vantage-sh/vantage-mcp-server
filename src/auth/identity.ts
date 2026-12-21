@@ -47,10 +47,10 @@ export async function verifyIdentity(
   if (typeof expected?.sub !== "string" || !acceptsIdentity(expected)) return "denied";
   if (claims) {
     if (!matchesIdentity(claims, expected)) return "denied";
-    if (claims.email_verified === true || (refresh && claims.email === undefined)) return "verified";
+    if (refresh || claims.email_verified === true) return "verified";
   }
 
-  // Confirm the bearer uses the same identity before Core resolves an unverified email by subject.
+  // Check UserInfo on enterprise sign-in without verified email and on refresh without a new ID token.
   const response = await verificationGet(
     () => oauth.userInfoRequest(as, client, accessToken),
     refresh?.rotated ?? false
