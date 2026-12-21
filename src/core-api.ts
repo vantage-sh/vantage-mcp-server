@@ -2,6 +2,7 @@ import { withLogTags } from "workers-tagged-logger";
 import { isCurrentGrant } from "./auth/identity";
 import { AGENT_DELEGATION_HEADER } from "./auth/request-router";
 import type { ApiTokenProps, UserProps } from "./auth/types";
+import { coreOAuthHeaders } from "./auth/verification";
 import type { AppEnv } from "./env";
 import { logger } from "./logger";
 import { callApi } from "./shared";
@@ -24,12 +25,13 @@ export type CoreCredentialProps =
  */
 export function coreApiHeaders(
   props: CoreCredentialProps | undefined,
-  env: Pick<AppEnv, "ENVIRONMENT" | "VANTAGE_MCP_TOKEN">
+  env: Pick<AppEnv, "ENVIRONMENT" | "VANTAGE_MCP_TOKEN" | "MCP_VERIFICATION_TOKEN">
 ): Record<string, string> | undefined {
   if (env.ENVIRONMENT === "development" && env.VANTAGE_MCP_TOKEN) {
     return { Authorization: `Bearer ${env.VANTAGE_MCP_TOKEN}` };
   }
-  if (props?.authKind === "api-token" || isCurrentGrant(props)) {
+  if (isCurrentGrant(props)) return coreOAuthHeaders(env, props.tokenSet.accessToken);
+  if (props?.authKind === "api-token") {
     const token = props.tokenSet?.accessToken;
     return token ? { Authorization: `Bearer ${token}` } : undefined;
   }

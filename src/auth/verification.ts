@@ -22,13 +22,20 @@ export async function verificationGet(request: () => Promise<Response>, rotated:
   return attempt();
 }
 
+export function coreOAuthHeaders(env: Pick<AppEnv, "MCP_VERIFICATION_TOKEN">, accessToken: string) {
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    ...(env.MCP_VERIFICATION_TOKEN && { "X-Vantage-MCP-Token": env.MCP_VERIFICATION_TOKEN }),
+  };
+}
+
 export function fetchCoreUser(env: AppEnv, accessToken: string, rotated = false) {
   return verificationGet(
     () =>
       tracer.traceFetch(
         fetch,
         new URL("/v2/me", env.VANTAGE_API_HOST),
-        { headers: { Authorization: `Bearer ${accessToken}`, "User-Agent": vantageUserAgent }, redirect: "error" },
+        { headers: { ...coreOAuthHeaders(env, accessToken), "User-Agent": vantageUserAgent }, redirect: "error" },
         { env }
       ),
     rotated

@@ -10,7 +10,7 @@ A user adds the staging server to an MCP client, approves the consent screen, si
 - `staging-tool-call`: an authorized call such as `list-workspaces` succeeds as the signed-in user.
 - `staging-no-account`: a user without access receives `access_denied` and Inspector stays disconnected.
 - `staging-reconnect`: disconnecting and reconnecting reuses the issued token without a new consent screen.
-- `staging-refresh`: a normal `grant_type=refresh_token` request succeeds, rotates the refresh token, and the resulting access token can call a Core-backed tool.
+- `staging-refresh`: call `list-workspaces` before and after refreshing the session. Confirm the refresh token rotates and the same workspaces remain accessible without another sign-in. Keep credentials out of evidence.
 - `staging-fresh-auth`: **Clear OAuth State** forces a brand-new registration and login.
 - `staging-restore`: staging is redeployed from `main` afterwards.
 

@@ -1,5 +1,6 @@
 // Omit the ENVIRONMENT that is hardcoded into the Wrangler config
 export type AppEnv = Omit<Env, "ENVIRONMENT"> & {
+  MCP_VERIFICATION_TOKEN?: string;
   ENVIRONMENT: "development" | "staging" | "production";
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
   OTEL_EXPORTER_OTLP_HEADERS?: string;

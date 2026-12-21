@@ -13,7 +13,7 @@ export const serverMeta = {
   version: SERVER_VERSION,
 };
 
-/** Core only accepts Auth0 bearer tokens from requests whose User-Agent starts with "vantage-mcp-server". */
+/** Client attribution for hosted and local calls. */
 export const vantageUserAgent = `vantage-mcp-server/${serverMeta.version}`;
 
 export async function callApi<
@@ -33,6 +33,8 @@ export async function callApi<
   headers["User-Agent"] = vantageUserAgent;
 
   const url = new URL(endpoint, baseUrl);
+  const hasWorkerToken = !!headers["X-Vantage-MCP-Token"];
+  if (hasWorkerToken && url.origin !== new URL(baseUrl).origin) throw new Error("Unexpected Core API origin");
 
   if (method === "GET") {
     Object.entries(params as Record<string, unknown>).forEach(([key, value]) => {
@@ -48,7 +50,8 @@ export async function callApi<
   } else {
     headers["Content-Type"] = "application/json";
   }
-  const options = {
+  const options: RequestInit = {
+    ...(hasWorkerToken && { redirect: "error" }),
     ...(signal ? { signal } : {}),
     method,
     headers,
