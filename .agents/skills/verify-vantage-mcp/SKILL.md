@@ -108,6 +108,8 @@ Finalize the summary after cleanup so it reflects the actual final state. Link t
 
 ## Writing verification in a PR
 
+Apply the [public contribution rules](../../../AGENTS.md#public-contributions) to skill updates, PR descriptions, QA comments, and attachments. Report what the user saw and distinguish simulated checks from live sign-in. Keep sensitive diagnostics in the private issue.
+
 Follow [AGENTS.md: Writing verification in a PR](../../../AGENTS.md#writing-verification-in-a-pr). The detailed local report is the evidence record; write the public PR verification as a short Markdown checklist describing the behaviors checked. Use `- [x]` for completed, passing checks and `- [ ]` for failed, unresolved, skipped, or unrun checks, explaining their status. Do not use plain `*` or `-` bullets, a copied report, results table, or dense paragraph. Each behavior item should identify the action taken and the observed result, for example:
 
 - [x] Validated creating a Dashboard by creating it inside a Folder without specifying a Workspace, then reading it back to confirm the Folder and inherited Workspace.
