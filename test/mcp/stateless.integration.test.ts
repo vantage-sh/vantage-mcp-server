@@ -272,12 +272,11 @@ it("does not authenticate directly from a raw Authorization header", async () =>
   expect(response.status).toBe(401);
 });
 
-// A synthetic Request with an AbortController works in Node even if workerd
-// doesn't emit disconnects or pass the incoming signal through to fetch.
-it.each(["development", "staging", "production"])("enables disconnect propagation in %s", (env) => {
+// Node's mocked fetch doesn't enforce workerd's compatibility flags.
+it.each(["development", "staging", "production"])("enables required fetch behavior in %s", (env) => {
   const config = unstable_readConfig({ config: "wrangler.jsonc", env }, { hideWarnings: true });
   expect(config.compatibility_flags).toEqual(
-    expect.arrayContaining(["enable_request_signal", "request_signal_passthrough"])
+    expect.arrayContaining(["enable_request_signal", "request_signal_passthrough", "fetch_redirect_error"])
   );
 });
 

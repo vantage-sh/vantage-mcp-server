@@ -7,9 +7,9 @@
   "name": "vantage-mcp",
   "main": "src/cf-worker.ts",
   "compatibility_date": "2025-03-10",
-  // Detect disconnects and propagate cancellation to Core fetches. Environments
-  // with their own flag lists must repeat both request signal flags.
-  "compatibility_flags": ["nodejs_compat", "enable_request_signal", "request_signal_passthrough"],
+  // Repeat these flags in environment overrides so Core fetches propagate
+  // disconnects and OAuth verification can use redirect: "error".
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal", "request_signal_passthrough", "fetch_redirect_error"],
   "assets": {
     "directory": "public",
   },
@@ -64,7 +64,8 @@
         "nodejs_compat",
         "global_fetch_strictly_public",
         "enable_request_signal",
-        "request_signal_passthrough"
+        "request_signal_passthrough",
+        "fetch_redirect_error"
       ],
       "vars": {
         "SELF_CALLBACK_URL": "https://hosted-mcp-staging.vantage.sh/callback",
@@ -116,7 +117,8 @@
         "nodejs_compat",
         "global_fetch_strictly_public",
         "enable_request_signal",
-        "request_signal_passthrough"
+        "request_signal_passthrough",
+        "fetch_redirect_error"
       ],
       "vars": {
         "SELF_CALLBACK_URL": "https://mcp.vantage.sh/callback",
