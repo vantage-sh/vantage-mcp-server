@@ -8,6 +8,7 @@ import type { AppEnv } from "../../src/env";
 
 const verified = { sub: "user-1", email: "member@example.com", email_verified: true };
 const enterprise = { sub: "samlp|corp|member" };
+const unverifiedEnterprise = { ...enterprise, email: verified.email, email_verified: false };
 const auth0Env = {
   AUTH0_CLIENT_ID: "client-id",
   AUTH0_CLIENT_SECRET: "client-secret",
@@ -184,6 +185,7 @@ describe("tokenExchangeCallback", () => {
     { granted: verified, claims: { ...verified, sub: "changed" }, allowed: false },
     { granted: verified, claims: { ...verified, email_verified: false }, allowed: false },
     { granted: verified, claims: { ...verified, email: "changed@example.com" }, allowed: false },
+    { granted: { ...unverifiedEnterprise, email_verified: true }, claims: unverifiedEnterprise, allowed: false },
     { granted: enterprise, claims: enterprise, allowed: true },
     { granted: enterprise, claims: { sub: "samlp|corp|other" }, allowed: false },
     { granted: enterprise, claims: { ...verified, sub: enterprise.sub }, allowed: false },
@@ -209,7 +211,7 @@ describe("tokenExchangeCallback", () => {
     expect(fetch).toHaveBeenCalledTimes(allowed ? 3 : 2);
   });
 
-  it.each([verified, enterprise])(
+  it.each([verified, enterprise, unverifiedEnterprise])(
     "rejects a matching ID token when Core refuses the new bearer ($sub)",
     async (claims) => {
       mockAuth0(
@@ -243,6 +245,27 @@ describe("tokenExchangeCallback", () => {
     await expect(tokenExchangeCallback(refreshOptions("valid-token"))).rejects.toMatchObject({ code: "invalid_grant" });
     expect(fetch).toHaveBeenCalledTimes(3);
   });
+
+  it.each([true, false])(
+    "confirms an enterprise subject with unverified email on refresh (ID token: %s)",
+    async (withId) => {
+      const claims = unverifiedEnterprise;
+      const tokens = {
+        access_token: "fresh",
+        token_type: "Bearer",
+        id_token: withId ? await signedIdToken(claims) : undefined,
+      };
+      mockAuth0(Response.json(tokens), Response.json(claims));
+      await expect(tokenExchangeCallback(refreshOptions("valid-token", claims))).resolves.toMatchObject({
+        newProps: { claims, tokenSet: { accessToken: "fresh" } },
+      });
+
+      mockAuth0(Response.json(tokens), Response.json({ ...claims, email_verified: true }));
+      await expect(tokenExchangeCallback(refreshOptions("valid-token", claims))).rejects.toMatchObject({
+        code: "invalid_grant",
+      });
+    }
+  );
 
   it("requires fresh UserInfo for a subject-only grant when refresh omits the ID token", async () => {
     const tokens = { access_token: "fresh", token_type: "Bearer" };

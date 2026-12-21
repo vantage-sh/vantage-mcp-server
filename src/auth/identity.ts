@@ -7,12 +7,22 @@ type Identity = { sub?: unknown; email?: unknown; email_verified?: unknown };
 function acceptsIdentity(claims: Identity | undefined): boolean {
   if (typeof claims?.sub !== "string" || !claims.sub.trim()) return false;
 
-  // Some enterprise connections return only a subject. In this case Core
-  // must resolve a unique existing link. Never infer SSO from the consent UI.
-  if (claims.email === undefined && claims.email_verified === undefined) {
-    return /^(samlp|waad|adfs|google-apps)\|\S+/.test(claims.sub);
-  }
-  return typeof claims.email === "string" && !!claims.email.trim() && claims.email_verified === true;
+  if (claims.email !== undefined && (typeof claims.email !== "string" || !claims.email.trim())) return false;
+  if (claims.email_verified === true) return claims.email !== undefined;
+  if (claims.email_verified !== undefined && claims.email_verified !== false) return false;
+  if (claims.email === undefined && claims.email_verified === false) return false;
+
+  // Core must resolve a unique linked subject when the email cannot identify the user.
+  return /^(samlp|waad|adfs|google-apps)\|\S+$/.test(claims.sub);
+}
+
+function matchesIdentity(current: Identity, expected: Identity): boolean {
+  return (
+    acceptsIdentity(current) &&
+    current.sub === expected.sub &&
+    current.email === expected.email &&
+    (current.email_verified === true) === (expected.email_verified === true)
+  );
 }
 
 export function isCurrentGrant(
@@ -36,14 +46,11 @@ export async function verifyIdentity(
   const expected = refresh?.previousClaims ?? claims;
   if (typeof expected?.sub !== "string" || !acceptsIdentity(expected)) return "denied";
   if (claims) {
-    if (!acceptsIdentity(claims) || claims.sub !== expected.sub || claims.email !== expected.email) return "denied";
-    // A matching, validated ID token confirms the grant on refresh. The
-    // refreshed API access token may lack permission to call UserInfo.
-    if (refresh || claims.email !== undefined) return "verified";
+    if (!matchesIdentity(claims, expected)) return "denied";
+    if (claims.email_verified === true || (refresh && claims.email === undefined)) return "verified";
   }
 
-  // Check UserInfo for initial subject-only SSO and any refresh without
-  // a fresh ID token. Stored claims alone never establish identity.
+  // Confirm the bearer uses the same identity before Core resolves an unverified email by subject.
   const response = await verificationGet(
     () => oauth.userInfoRequest(as, client, accessToken),
     refresh?.rotated ?? false
@@ -51,7 +58,7 @@ export async function verifyIdentity(
   if (!response || response.status === 429 || response.status >= 500) return "unavailable";
   try {
     const current = await oauth.processUserInfoResponse(as, client, expected.sub, response);
-    return acceptsIdentity(current) && current.email === expected.email ? "verified" : "denied";
+    return matchesIdentity(current, expected) ? "verified" : "denied";
   } catch {
     return "denied";
   }

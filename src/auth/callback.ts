@@ -101,7 +101,7 @@ export async function callback(c: Context<{ Bindings: AppEnv & { OAUTH_PROVIDER:
   // Complete the authorization
   const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
     metadata: {
-      label: claims.name || claims.email || claims.sub,
+      label: claims.name || (claims.email_verified === true && claims.email) || claims.sub,
     },
     props: {
       authKind: OAUTH_POLICY,

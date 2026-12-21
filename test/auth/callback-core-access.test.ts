@@ -226,6 +226,40 @@ describe("OAuth callback Core access check", () => {
     expect(provider.completeAuthorization).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { strategy: "samlp", email_verified: false, status: 200 },
+    { strategy: "waad", email_verified: undefined, status: 200 },
+    { strategy: "adfs", email_verified: false, status: 401 },
+    { strategy: "google-apps", email_verified: undefined, status: 403 },
+  ])(
+    "requires Core approval for $strategy with email_verified=$email_verified",
+    async ({ strategy, email_verified, status }) => {
+      const claims = { sub: `${strategy}|corp|member`, email: "member@example.com", email_verified };
+      vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue(claims as oauth.IDToken);
+      vi.mocked(oauth.userInfoRequest).mockResolvedValueOnce(Response.json(claims));
+      const { provider, fetchMock } = await runCallback(async () => Response.json({}, { status }));
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(provider.completeAuthorization).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+      if (status === 200) {
+        expect(provider.completeAuthorization).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: claims.sub, metadata: { label: claims.sub } })
+        );
+      }
+    }
+  );
+
+  it.each([{ sub: "samlp|other" }, { email: "other@example.com" }, { email_verified: true }])(
+    "rejects inconsistent enterprise UserInfo before Core (%j)",
+    async (change) => {
+      const claims = { sub: "samlp|corp|member", email: "member@example.com", email_verified: false };
+      vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue(claims as oauth.IDToken);
+      vi.mocked(oauth.userInfoRequest).mockResolvedValueOnce(Response.json({ ...claims, ...change }));
+      const { fetchMock, provider } = await runCallback(async () => Response.json({}));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([200, 401])("allows subject-only SSO only with Core approval (%s)", async (status) => {
     vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue({ sub: "samlp|corp|member" } as oauth.IDToken);
     const { fetchMock, provider } = await runCallback(async () => Response.json({}, { status }));

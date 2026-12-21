@@ -7,6 +7,7 @@ A user adds the staging server to an MCP client, approves the consent screen, si
 - `staging-deploy`: the commit under test is what `hosted-mcp-staging.vantage.sh` serves.
 - `staging-authorize`: Inspector completes discovery, registration, consent, and Auth0 login, and lands back connected.
 - `staging-sso`: **Allow SSO** looks up the user's identity provider in Core and redirects to the configured Auth0 domain with the selected connection.
+- For enterprise SSO with an email and missing or false email verification, confirm login and refresh succeed for a uniquely linked subject and fail for an unlinked subject. Confirm an unverified password login still fails.
 - `staging-tool-call`: an authorized call such as `list-workspaces` succeeds as the signed-in user.
 - `staging-no-account`: an Auth0 login that Core refuses (no Vantage user, no account, or no hosted MCP token) returns the client an `access_denied` error from `/callback` instead of connecting. `/callback` logs `OAuth login rejected by Vantage API` with `oauth_core_access:denied`.
 - `staging-reconnect`: disconnecting and reconnecting reuses the issued token without a new consent screen.
