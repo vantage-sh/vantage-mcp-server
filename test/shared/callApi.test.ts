@@ -7,6 +7,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("rejects hosted OAuth calls to a different API origin before fetching", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await expect(
+    callApi(
+      "https://api.example",
+      { "X-Vantage-MCP-Token": "worker-token" },
+      {},
+      "GET",
+      "//other.example/v2/me" as never
+    )
+  ).rejects.toThrow("Unexpected Core API origin");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 describe("callApi error telemetry", () => {
   it("attaches parsed API errors to the active tool span", async () => {
     const errorBody = JSON.stringify({ errors: ["Title can't be blank"] });

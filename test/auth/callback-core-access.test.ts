@@ -78,6 +78,7 @@ async function runCallback(
     {
       AUTH0_CLIENT_ID: "auth0-client",
       AUTH0_CLIENT_SECRET: AUTH_SECRET,
+      MCP_VERIFICATION_TOKEN: "worker-token",
       AUTH0_DOMAIN: "auth.example",
       VANTAGE_API_HOST: "https://core.example",
       VANTAGE_CONSOLE_URL: "https://console.example",
@@ -104,6 +105,7 @@ describe("OAuth callback Core access check", () => {
     expect(String(url)).toBe("https://core.example/v2/me");
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe("Bearer auth0-access-token");
+    expect(headers.get("X-Vantage-MCP-Token")).toBe("worker-token");
     expect(headers.get("User-Agent")).toMatch(/^vantage-mcp-server\//);
     expect(provider.completeAuthorization).toHaveBeenCalledWith(
       expect.objectContaining({

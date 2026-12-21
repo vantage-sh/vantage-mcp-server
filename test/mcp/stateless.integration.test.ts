@@ -51,6 +51,7 @@ function authFixture() {
   const env = {
     VANTAGE_API_HOST: "https://api.example",
     ENVIRONMENT: "staging",
+    MCP_VERIFICATION_TOKEN: "worker-token",
     OAUTH_KV: makeKv(),
   } as unknown as AppEnv;
   const options: OAuthProviderOptions<AppEnv> = {
@@ -120,6 +121,8 @@ it.each(["2025-11-25", "2026-07-28"])(
       "fetch",
       vi.fn(async (input: unknown, init: RequestInit) => {
         const headers = new Headers(init.headers);
+        expect(init.redirect).toBe("error");
+        expect(headers.get("X-Vantage-MCP-Token")).toBe("worker-token");
         const auth = headers.get("authorization");
         const path = new URL(String(input)).pathname;
         apiCalls.push({ path, auth, trace: headers.get("traceparent") });
@@ -374,6 +377,7 @@ it("routes delegated calls to Core and gives Authorization precedence without mi
           "Content-Type": "application/json",
           "X-Vantage-Agent-Delegation": "agent",
           "X-Vantage-Other": "ignored",
+          "X-Vantage-MCP-Token": "untrusted",
           ...(authorization ? { Authorization: authorization } : {}),
         },
         body: JSON.stringify({
@@ -393,6 +397,7 @@ it("routes delegated calls to Core and gives Authorization precedence without mi
   }
   expect((await call("Bearer invalid")).status).toBe(401);
   expect(received).toHaveLength(2);
+  expect(received.every((headers) => !headers.has("X-Vantage-MCP-Token"))).toBe(true);
   expect(received[0].get("X-Vantage-Agent-Delegation")).toBe("agent");
   expect(received[0].has("Authorization")).toBe(false);
   expect(received[1].get("Authorization")).toBe("Bearer vntg_test");

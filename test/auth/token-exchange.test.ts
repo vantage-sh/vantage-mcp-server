@@ -10,6 +10,7 @@ const verified = { sub: "user-1", email: "member@example.com", email_verified: t
 const enterprise = { sub: "samlp|corp|member" };
 const unverifiedEnterprise = { ...enterprise, email: verified.email, email_verified: false };
 const auth0Env = {
+  MCP_VERIFICATION_TOKEN: "worker-token",
   AUTH0_CLIENT_ID: "client-id",
   AUTH0_CLIENT_SECRET: "client-secret",
   AUTH0_DOMAIN: "auth0.example",
@@ -213,6 +214,7 @@ describe("tokenExchangeCallback", () => {
       expect(String(url)).toBe("https://core.example/v2/me");
       const headers = new Headers(init?.headers);
       expect(headers.get("authorization")).toBe("Bearer fresh");
+      expect(headers.get("X-Vantage-MCP-Token")).toBe("worker-token");
       expect(headers.get("user-agent")).toMatch(/^vantage-mcp-server\//);
     } else {
       await expect(exchange).rejects.toMatchObject({ code: "invalid_grant" });
