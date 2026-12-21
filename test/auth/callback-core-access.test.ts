@@ -93,8 +93,56 @@ async function runCallback(
 
 describe("OAuth callback Core access check", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.mocked(oauth.getValidatedIdTokenClaims).mockReset();
+  });
+
+  it("logs only safe Core response metadata on staging", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const requestId = "3177b713-c75f-4a91-9790-931edf5a682d";
+    const { location } = await runCallback(
+      async () =>
+        new Response("private body", {
+          status: 503,
+          headers: { "x-request-id": requestId, "cf-ray": "private header", "retry-after": "60" },
+        }),
+      { ENVIRONMENT: "staging" }
+    );
+    expect(info.mock.calls).toEqual([
+      [
+        "Staging Core verification",
+        {
+          status: 503,
+          elapsedMs: expect.any(Number),
+          requestId,
+          ray: null,
+          retryAfter: true,
+        },
+      ],
+    ]);
+    expect(location?.searchParams.get("error")).toBe("temporarily_unavailable");
+    expect(location?.href).not.toContain(requestId);
+  });
+
+  it("classifies a staging fetch failure without logging the raw error", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { location } = await runCallback(
+      async () => {
+        throw new TypeError("redirect to https://example.com/?code=private");
+      },
+      { ENVIRONMENT: "staging" }
+    );
+    expect(info.mock.calls).toEqual([
+      ["Staging Core verification", { failure: "redirect", elapsedMs: expect.any(Number) }],
+    ]);
+    expect(location?.searchParams.get("error")).toBe("temporarily_unavailable");
+  });
+
+  it("does not emit staging diagnostics in production", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await runCallback(async () => new Response(null, { status: 503 }));
+    expect(info).not.toHaveBeenCalledWith("Staging Core verification", expect.anything());
   });
 
   it("completes authorization when Core accepts the Auth0 token", async () => {
