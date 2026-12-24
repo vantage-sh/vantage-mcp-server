@@ -48,7 +48,7 @@
     "@modelcontextprotocol/inspector": "^2.19.0",
     "@types/node": "^24.0.3",
     "@vitest/coverage-v8": "4.1.12",
-    "ai": "^6.0.191",
+    "ai": "^7.0.181",
     "esbuild": "^0.28.2",
     "husky": "^9.1.7",
     "promptfoo": "^0.128.0",
